@@ -21,7 +21,7 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
-      "require": "./dist/cjs/index.js"
+      "require": "./dist/cjs/index.cjs"
     },
     "./viewer": {
       "types": "./dist/viewer.d.ts",
@@ -43,13 +43,14 @@
     "@listen-fire/movement-lang": "0.16.1",
     "@types/node": "22.15.30",
     "bpmn-js": "17.11.1",
+    "esbuild": "0.23.1",
     "jsdom": "25.0.1",
     "playwright": "1.64.1",
     "typescript": "5.5.4",
     "vitest": "3.2.4"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/write-cjs-package.mjs",
+    "build": "tsc -p tsconfig.json && node scripts/build-cjs.mjs",
     "code:type-check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "examples": "vitest run -u",
