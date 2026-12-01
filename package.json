@@ -30,6 +30,13 @@
     "./viewer.css": "./viewer/lf-bpmn.css",
     "./package.json": "./package.json"
   },
+  "typesVersions": {
+    "*": {
+      "viewer": [
+        "./dist/viewer.d.ts"
+      ]
+    }
+  },
   "bin": {
     "listen-fire-bpmn": "dist/cli.js"
   },
