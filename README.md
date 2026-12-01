@@ -61,6 +61,9 @@ else report(rendering.diagnostics);
 - A program whose check has an error gets `{ ok: false, diagnostics }`, and
   no diagram.
 
+A host that `require`s (CommonJS, or a jest run) gets the same entry from
+`dist/cjs`; the viewer entry is ES modules only, for the browser.
+
 ### From the command line
 
 ```sh

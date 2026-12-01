@@ -33,6 +33,7 @@ jobs:
       - run: npm run code:type-check
       - run: npm test
       - run: npm run build
+      - run: node scripts/check-cjs.cjs
       - name: Stage this version unless npm has it
         run: |
           version=$(node -p "require('./package.json').version")

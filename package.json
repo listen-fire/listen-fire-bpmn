@@ -1,6 +1,6 @@
 {
   "name": "@listen-fire/bpmn",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "description": "Draw a checked listen-fire program as a BPMN 2.0 diagram",
   "license": "Apache-2.0",
   "repository": {
@@ -20,7 +20,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "import": "./dist/index.js",
+      "require": "./dist/cjs/index.js"
     },
     "./viewer": {
       "types": "./dist/viewer.d.ts",
@@ -48,12 +49,12 @@
     "vitest": "3.2.4"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/write-cjs-package.mjs",
     "code:type-check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "examples": "vitest run -u",
     "review": "npm run build && node scripts/review.mjs",
-    "prepublishOnly": "npm run code:type-check && npm test && npm run build"
+    "prepublishOnly": "npm run code:type-check && npm test && npm run build && node scripts/check-cjs.cjs"
   },
   "files": [
     "dist",
