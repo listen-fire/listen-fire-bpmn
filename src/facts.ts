@@ -1,0 +1,56 @@
+// A plain fact sheet per drawn step, beside the XML rather than inside it: a
+// host shows a selected step's fields without reading them back out of the
+// documentation text. Every value is the program's own text or the analysis's
+// own fact, keyed by the id the element carries in the XML.
+
+import type { FieldMode, FieldSet, Look, Origin, Touch } from './flow.js';
+
+export type { FieldMode };
+
+export interface StepFacts {
+  /** The element's id in the XML. */
+  id: string;
+  kind: Look;
+  /** The step's name as drawn, without its result line. */
+  title: string;
+  /** The name the program binds the step's result to. */
+  result?: string;
+  lines: { start: number; end: number };
+  /** The statement as written. */
+  source: string;
+  /** The one system the step reads or writes, when it reaches exactly one. */
+  system?: { name: string; icon?: string };
+  sets?: FieldSet[];
+  extracts?: Array<{ field: string; type?: string }>;
+  /** A decision's conditions, as written. */
+  branches?: string[];
+}
+
+export interface FactsInput {
+  id: string;
+  kind: Look;
+  title: string;
+  result?: string;
+  at: Origin;
+  touches: readonly Touch[];
+  sets?: FieldSet[];
+  extracts?: Array<{ field: string; type?: string }>;
+  branches?: string[];
+}
+
+export function factsOf(input: FactsInput): StepFacts {
+  const systems = new Map(input.touches.map((touch) => [touch.system.binding, touch.system]));
+  const [system] = systems.values();
+  return {
+    id: input.id,
+    kind: input.kind,
+    title: input.title,
+    ...(input.result === undefined ? {} : { result: input.result }),
+    lines: input.at.lines,
+    source: input.at.source,
+    ...(systems.size === 1 && system !== undefined ? { system: { name: system.display, ...(system.icon === undefined ? {} : { icon: system.icon }) } } : {}),
+    ...(input.sets === undefined ? {} : { sets: input.sets }),
+    ...(input.extracts === undefined ? {} : { extracts: input.extracts }),
+    ...(input.branches === undefined ? {} : { branches: input.branches }),
+  };
+}

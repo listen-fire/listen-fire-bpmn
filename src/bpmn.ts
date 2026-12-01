@@ -24,6 +24,7 @@ import {
   type FirstEventStep,
   type Flow,
   type Look,
+  type Origin,
   type ProcessFlow,
   type ScopeStep,
   type Start,
@@ -34,6 +35,7 @@ import {
   type Trigger,
   type WaitStep,
 } from './flow.js';
+import { factsOf, type FactsInput, type StepFacts } from './facts.js';
 import { AI_IMPLEMENTATION, LF_NAMESPACE } from './kinds.js';
 import { externalLabelSize, insideTextHeight, taskSize, type Size } from './text.js';
 
@@ -125,12 +127,16 @@ export interface RenderOptions {
   exporterVersion: string;
 }
 
-export async function renderBpmn(diagram: Diagram, options: RenderOptions): Promise<string> {
+export async function renderBpmn(diagram: Diagram, options: RenderOptions): Promise<{ xml: string; steps: StepFacts[] }> {
   const writer = new Writer();
   const definitions = writer.definitions(diagram, options);
   const { xml } = await writer.moddle.toXML(definitions, { format: true });
-  return unescapeTextGreaterThan(xml);
+  return { xml: unescapeTextGreaterThan(xml), steps: writer.steps };
 }
+
+/** What a step's fact sheet needs beside its element: absent `at`, the
+ *  element was not drawn from a statement and has none. */
+type Facts = Omit<FactsInput, 'id' | 'kind' | 'at'> & { at?: Origin };
 
 /** XML needs `>` escaped nowhere in text but after `]]`, and the program's
  *  arrows (`-[:Invoice]->`) read badly as `-&gt;` to anyone who reads the
@@ -151,6 +157,8 @@ class Writer {
   private readonly touches: Array<{ element: ModdleElement; touch: Touch }> = [];
   /** Every label placed, for routing message flows around them. */
   private readonly labels: Rect[] = [];
+  /** A fact sheet per element drawn from a statement, in the order placed. */
+  readonly steps: StepFacts[] = [];
 
   definitions(diagram: Diagram, options: RenderOptions): ModdleElement {
     const participants: ModdleElement[] = [];
@@ -341,6 +349,12 @@ class Writer {
     );
   }
 
+  private record(element: ModdleElement, kind: Look, facts: Facts): void {
+    const { at, ...rest } = facts;
+    if (at === undefined || element.id === undefined) return;
+    this.steps.push(factsOf({ id: element.id, kind, at, ...rest }));
+  }
+
   private label(rect: Rect): ModdleElement {
     return this.moddle.create('bpmndi:BPMNLabel', { bounds: this.moddle.create('dc:Bounds', { ...rounded(rect) }) });
   }
@@ -504,6 +518,14 @@ class Writer {
         step.look,
       );
       for (const touch of step.touches) this.touches.push({ element, touch });
+      this.record(element, step.look, {
+        title: step.name,
+        ...(step.result === undefined ? {} : { result: step.result }),
+        at: step.at,
+        touches: step.touches,
+        ...(step.sets === undefined ? {} : { sets: step.sets }),
+        ...(step.extracts === undefined ? {} : { extracts: step.extracts }),
+      });
       return element;
     });
   }
@@ -537,6 +559,7 @@ class Writer {
         { label },
       );
       for (const touch of step.touches) this.touches.push({ element, touch });
+      this.record(element, fed ? 'read' : 'plain', { title: step.name, ...(step.result === undefined ? {} : { result: step.result }), at: step.at, touches: step.touches });
       return element;
     });
   }
@@ -558,14 +581,17 @@ class Writer {
               return unreachable(step.end);
           }
         })();
-        return this.node(
+        const look = step.end === 'error' ? 'failure' : 'plain';
+        const element = this.node(
           container,
           'bpmn:EndEvent',
           { name: step.name, documentation: this.documentation(step.doc), eventDefinitions: definitions },
           rect,
-          step.end === 'error' ? 'failure' : 'plain',
+          look,
           { label },
         );
+        this.record(element, look, { title: step.name, at: step.at, touches: [] });
+        return element;
       },
       true,
     );
@@ -636,8 +662,12 @@ class Writer {
     };
   }
 
-  private gateway(type: string, look: Look, doc: string[] = []) {
-    return (container: Container, rect: Rect): ModdleElement => this.node(container, type, { documentation: this.documentation(doc) }, rect, look);
+  private gateway(type: string, look: Look, doc: string[] = [], facts?: Facts) {
+    return (container: Container, rect: Rect): ModdleElement => {
+      const element = this.node(container, type, { documentation: this.documentation(doc) }, rect, look);
+      if (facts !== undefined) this.record(element, look, facts);
+      return element;
+    };
   }
 
   private choiceBlock(step: ChoiceStep): Block {
@@ -651,7 +681,12 @@ class Writer {
         ? [{ block: EMPTY, exit: { isDefault: true, side: 'right' }, continues: true }, ...arms]
         : [...arms, { block: this.flowBlock(step.otherwise), exit: { isDefault: true, name: 'else' }, continues: !flowEnds(step.otherwise) }];
     return this.branching({
-      split: this.gateway('bpmn:ExclusiveGateway', 'decision', step.doc),
+      split: this.gateway('bpmn:ExclusiveGateway', 'decision', step.doc, {
+        title: `If ${step.arms[0]?.condition ?? ''}${step.arms.length > 1 ? ' …' : ''}`,
+        at: step.at,
+        touches: [],
+        branches: step.arms.map((arm) => arm.condition),
+      }),
       rows,
       merge: this.gateway('bpmn:ExclusiveGateway', 'decision'),
     });
@@ -659,7 +694,7 @@ class Writer {
 
   private allBlock(step: AllStep): Block {
     return this.branching({
-      split: this.gateway('bpmn:ParallelGateway', 'plain', step.doc),
+      split: this.gateway('bpmn:ParallelGateway', 'plain', step.doc, { title: 'All at once', at: step.at, touches: [] }),
       rows: step.arms.map((arm) => ({ block: this.flowBlock(arm), exit: {}, continues: !flowEnds(arm) })),
       merge: this.gateway('bpmn:ParallelGateway', 'plain'),
     });
@@ -667,7 +702,7 @@ class Writer {
 
   private firstEventBlock(step: FirstEventStep): Block {
     return this.branching({
-      split: this.gateway('bpmn:EventBasedGateway', 'decision', step.doc),
+      split: this.gateway('bpmn:EventBasedGateway', 'decision', step.doc, { title: 'Whichever comes first', at: step.at, touches: [] }),
       rows: step.arms.map((arm) => ({
         block: this.waitBlock(arm.wait),
         exit: {},
@@ -700,6 +735,7 @@ class Writer {
         { extra: { isExpanded: true } },
       );
       for (const touch of step.touches) this.touches.push({ element, touch });
+      this.record(element, 'plain', { title: step.name, ...(step.result === undefined ? {} : { result: step.result }), at: step.at, touches: step.touches });
       inner.place({ flowElements }, rect.x + SCOPE_PAD, rect.y + top, []);
       return element;
     });
@@ -766,7 +802,9 @@ class Writer {
         fed ? 'read' : 'plain',
         { label },
       );
-      if (start.kind === 'message' && start.touch !== undefined) this.touches.push({ element, touch: start.touch });
+      const touches = start.kind === 'message' && start.touch !== undefined ? [start.touch] : [];
+      for (const touch of touches) this.touches.push({ element, touch });
+      this.record(element, fed ? 'read' : 'plain', { title: start.name, ...(start.result === undefined ? {} : { result: start.result }), at: start.at, touches });
       return element;
     });
   }

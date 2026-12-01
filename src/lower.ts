@@ -29,6 +29,7 @@ import {
   type RValue,
   type Span,
   type Statement,
+  type StoryExtractNode,
   type StoryWalk,
   type TraversalBlock,
   type WriteExpression,
@@ -42,8 +43,12 @@ import {
   unreachable,
   type Diagram,
   type EndStep,
+  type FieldSet,
   type Flow,
+  type Origin,
+  type FirstEventStep,
   type ProcessFlow,
+  type ScopeStep,
   type Start,
   type Step,
   type System,
@@ -156,22 +161,23 @@ function startOf(listen: ListenDeclaration, fn: MovementDeclaration, index: Prog
   const walk = index.analysis.walkAt(listen.path.span);
   const edges = walk === undefined ? [] : edgesOf(walk.steps);
   const result = fn.params[0]?.name;
-  const doc = [sourceOf(index, listen.span), ...(listen.alias === undefined ? [] : [`Listen lane: ${listen.alias}`])];
+  const at = origin(index, listen.span);
+  const doc = [at.source, ...(listen.alias === undefined ? [] : [`Listen lane: ${listen.alias}`])];
   switch (node?.adapterType) {
     case 'cron': {
       const schedule = scheduleOf(walk?.steps[0]);
       const zone = schedule.zone === undefined ? '' : ` (${schedule.zone})`;
       const name = schedule.cycle === undefined ? 'On schedule' : `On schedule ${schedule.cycle}${zone}`;
-      return { kind: 'timer', name, result, doc, ...(schedule.cycle === undefined ? {} : { cycle: schedule.cycle }) };
+      return { kind: 'timer', name, result, doc, at, ...(schedule.cycle === undefined ? {} : { cycle: schedule.cycle }) };
     }
     case 'manual':
-      return { kind: 'none', name: 'Started manually', result, doc };
+      return { kind: 'none', name: 'Started manually', result, doc, at };
     default: {
       const system = index.analysis.system(listen.instance);
       const what = edges.join(' › ');
       const where = system?.display ?? listen.instance;
       const touch: Touch | undefined = system === undefined ? undefined : { system, direction: 'read', what };
-      return { kind: 'message', name: system?.startPhrase ?? `On ${where} ${what}`, result, message: `${where} ${what}`, doc, ...(touch === undefined ? {} : { touch }) };
+      return { kind: 'message', name: system?.startPhrase ?? `On ${where} ${what}`, result, message: `${where} ${what}`, doc, at, ...(touch === undefined ? {} : { touch }) };
     }
   }
 }
@@ -303,7 +309,8 @@ function lowerStatement(statement: Statement, ctx: Context): Step[] {
     case 'error': {
       const before = effectsOf([statement.message], ctx, {});
       const message = templateLabel(statement.message, ctx.index.languageVersion);
-      const end: EndStep = { kind: 'end', end: 'error', name: `Fail: ${message}`, error: message, doc: [sourceOf(ctx.index, statement.span)] };
+      const at = origin(ctx.index, statement.span);
+      const end: EndStep = { kind: 'end', end: 'error', name: `Fail: ${message}`, error: message, doc: [at.source], at };
       return [...before, end];
     }
     default:
@@ -357,7 +364,7 @@ function lowerValue(value: RValue, binding: string | undefined, span: Span, ctx:
 }
 
 function lowerExpression(slot: ExprSlot, binding: string | undefined, span: Span, ctx: Context): Step[] {
-  const steps = effectsOf([slot], ctx, { statement: sourceOf(ctx.index, span), result: binding });
+  const steps = effectsOf([slot], ctx, { at: origin(ctx.index, span), result: binding });
   if (steps.length === 0) fold(binding, span, ctx);
   return steps;
 }
@@ -367,8 +374,8 @@ function fold(binding: string | undefined, span: Span, ctx: Context): void {
 }
 
 interface EffectOptions {
-  /** The statement's source, for a step that IS the statement. */
-  statement?: string;
+  /** The statement, for a step that IS the statement. */
+  at?: Origin;
   /** The name the statement binds: the last read or AI step produces it. */
   result?: string;
 }
@@ -379,10 +386,12 @@ interface EffectOptions {
 function effectsOf(slots: ExprSlot[], ctx: Context, options: EffectOptions): TaskStep[] {
   const facts = factsOfSlots(slots, ctx);
   const steps: TaskStep[] = [];
+  const statement = options.at?.source;
+  const at = options.at ?? originOfSlots(slots);
   const reads = ctx.index.analysis.readsWithin(slots.map((slot) => slot.span));
   if (reads.length > 0) {
-    const doc = options.statement !== undefined ? [options.statement] : slots.map((slot) => oneLine(slot.raw));
-    steps.push(readTask(reads, [...doc, ...usesOf(facts, ctx)]));
+    const doc = statement !== undefined ? [statement] : slots.map((slot) => oneLine(slot.raw));
+    steps.push(readTask(reads, [...doc, ...usesOf(facts, ctx)], at));
   }
   for (const prompt of facts.aiPrompts) {
     steps.push({
@@ -390,21 +399,22 @@ function effectsOf(slots: ExprSlot[], ctx: Context, options: EffectOptions): Tas
       task: 'service',
       look: 'ai',
       name: `AI: ${shorten(prompt, 60)}`,
-      doc: [`AI step: ${prompt}`, ...(options.statement === undefined ? [] : [options.statement])],
+      doc: [`AI step: ${prompt}`, ...(statement === undefined ? [] : [statement])],
       touches: [],
+      ...(at === undefined ? {} : { at }),
     });
   }
   const producer = steps.at(-1);
   if (producer !== undefined && options.result !== undefined) producer.result = options.result;
   for (const closure of facts.blockClosures) {
     ctx.index.warnings.push(`a function body written inside an expression is not drawn: ${shorten(oneLine(closure), 80)}`);
-    steps.push({ kind: 'task', task: 'unmapped', look: 'plain', name: 'Unmapped: function inside an expression', doc: [closure], touches: [] });
+    steps.push({ kind: 'task', task: 'unmapped', look: 'plain', name: 'Unmapped: function inside an expression', doc: [closure], touches: [], ...(at === undefined ? {} : { at }) });
   }
   return steps;
 }
 
 /** One task reading every system `reads` reach: "Read Attio People". */
-function readTask(reads: Read[], doc: string[]): TaskStep {
+function readTask(reads: Read[], doc: string[], at: Origin | undefined): TaskStep {
   const bySystem = new Map<string, { system: System; paths: string[] }>();
   for (const read of reads) {
     const entry = bySystem.get(read.system.binding) ?? { system: read.system, paths: [] };
@@ -420,6 +430,7 @@ function readTask(reads: Read[], doc: string[]): TaskStep {
     name: `Read ${joinWords(systems.map(({ system, paths }) => `${system.display} ${joinWords(paths)}`))}`,
     doc,
     touches: systems.map(({ system, paths }) => ({ system, direction: 'read', what: joinWords(paths) })),
+    ...(at === undefined ? {} : { at }),
   };
 }
 
@@ -448,20 +459,42 @@ function lowerWrite(write: WriteExpression, binding: string | undefined, ctx: Co
   const system = recorded?.target === undefined ? undefined : ctx.index.analysis.system(recorded.target.instance);
   const edge = recorded?.parents.at(-1)?.edge;
   const record = recorded?.target?.recordType;
-  const doc = [sourceOf(ctx.index, write.span), ...usesOf(factsOfSlots(slots, ctx), ctx)];
+  const at = origin(ctx.index, write.span);
+  const doc = [at.source, ...usesOf(factsOfSlots(slots, ctx), ctx)];
   const what = edge ?? record ?? 'records';
+  const sets = setsOf(write);
   const touches: Touch[] = system === undefined ? [] : [{ system, direction: 'write', what }];
   const result = binding === undefined ? {} : { result: binding };
   if (system?.adapter === 'ask') {
     const prompt = write.fields.find((field) => field.name === 'Prompt');
     const asked = prompt === undefined ? what : templateLabel(prompt.value, ctx.index.languageVersion);
-    return [...before, { kind: 'task', task: 'user', look: 'write', name: `Ask: ${shorten(asked, 80)}`, ...result, doc, touches }];
+    return [...before, { kind: 'task', task: 'user', look: 'write', name: `Ask: ${shorten(asked, 80)}`, ...result, doc, touches, at, sets }];
   }
   const where = system === undefined ? '' : `${system.display} `;
   const name = recorded?.action === 'update' ? `Update ${where}${record ?? nameOfTarget(write)}` : `Write ${where}${what}`;
   // A write onto records this run built reaches no system.
   const look = system === undefined ? 'plain' : 'write';
-  return [...before, { kind: 'task', task: 'service', look, name, ...result, doc, touches }];
+  return [...before, { kind: 'task', task: 'service', look, name, ...result, doc, touches, at, sets }];
+}
+
+/** The field lines and spreads, in the order written. */
+function setsOf(write: WriteExpression): FieldSet[] {
+  const lines = write.fields.map((field) => ({
+    span: field.span,
+    set: {
+      field: field.name,
+      value: oneLine(field.value.raw),
+      mode: field.semantics ?? 'replace',
+      ...(field.spread === undefined ? {} : { from: field.spread }),
+    } satisfies FieldSet,
+  }));
+  const spreads = (write.spreads ?? []).map((spread) => ({
+    span: spread.span,
+    set: { field: `...${spread.source}`, value: spread.source, mode: spread.semantics ?? 'replace', from: spread.source } satisfies FieldSet,
+  }));
+  return [...lines, ...spreads]
+    .sort((a, b) => a.span.start.line - b.span.start.line || a.span.start.col - b.span.start.col)
+    .map(({ set }) => set);
 }
 
 function nameOfTarget(write: WriteExpression): string {
@@ -484,6 +517,7 @@ function lowerMatch(match: MatchExpression, binding: string | undefined, ctx: Co
       ...(binding === undefined ? {} : { result: binding }),
       doc: [sourceOf(ctx.index, match.span), ...unique],
       touches: system === undefined ? [] : [{ system, direction: 'read', what }],
+      at: origin(ctx.index, match.span),
     },
   ];
 }
@@ -510,6 +544,7 @@ function recordTask(
     ...(op.result === undefined ? {} : { result: op.result }),
     doc: [sourceOf(ctx.index, span)],
     touches: system === undefined ? [] : [{ system, direction: op.direction, what }],
+    at: origin(ctx.index, span),
   };
 }
 
@@ -530,6 +565,8 @@ function lowerExtract(extract: ExtractExpression, binding: string | undefined, c
       ...(binding === undefined ? {} : { result: binding }),
       doc,
       touches: [],
+      at: origin(ctx.index, extract.span),
+      ...extractsOf(analysed),
     },
   ];
 }
@@ -549,8 +586,16 @@ function lowerExtractCall(call: ExtractCallExpression, binding: string | undefin
       ...(binding === undefined ? {} : { result: binding }),
       doc: [`AI step. Output: ${output}.${settings}`, sourceOf(ctx.index, call.span)],
       touches: [],
+      at: origin(ctx.index, call.span),
+      ...extractsOf(analysed),
     },
   ];
+}
+
+/** The fields an extraction asks the AI for, as the analysis typed them. */
+function extractsOf(node: StoryExtractNode | undefined): { extracts?: TaskStep['extracts'] } {
+  if (node === undefined) return {};
+  return { extracts: node.fields.map((field) => ({ field: field.name, ...(field.type === undefined ? {} : { type: field.type }) })) };
 }
 
 function writtenShape(call: ExtractCallExpression): string {
@@ -606,24 +651,25 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
     }
   }
   const before = [...effectsOf(slots, ctx, {}), ...argSteps];
-  const doc = [sourceOf(ctx.index, span), ...usesOf(factsOfSlots(slots, ctx), ctx)];
+  const at = origin(ctx.index, span);
+  const doc = [at.source, ...usesOf(factsOfSlots(slots, ctx), ctx)];
   const result = binding === undefined ? {} : { result: binding };
   if (declared) {
     ctx.index.calledQueue.push(call.callee);
     const calls = ctx.index.processIds.get(call.callee);
-    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], ...(calls === undefined ? {} : { calls }) }];
+    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...(calls === undefined ? {} : { calls }) }];
   }
-  if (local !== undefined) return [...before, closureScope(call.callee, local, doc, ctx)];
+  if (local !== undefined) return [...before, closureScope(call.callee, local, doc, at, ctx)];
   if (callee?.kind === 'plugin') {
-    return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [] }];
+    return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [], at }];
   }
   // A function imported from another file: its own diagram draws it.
-  return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [] }];
+  return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at }];
 }
 
-function closureScope(name: string, closure: ClosureExpression, doc: string[], ctx: Context): Step {
+function closureScope(name: string, closure: ClosureExpression, doc: string[], at: Origin, ctx: Context): Step {
   const flow = closed(lowerBody(closure.body, { ...ctx, scope: new Map(ctx.scope), returns: 'none' }), 'Done');
-  return { kind: 'scope', name, doc, touches: [], flow };
+  return { kind: 'scope', name, doc, touches: [], flow, at };
 }
 
 /** `map(xs, (x) => { … })` written as a call: its source, function and
@@ -671,6 +717,7 @@ function lowerBlock(block: TraversalBlock, binding: string | undefined, ctx: Con
       touches: read === undefined ? [] : [{ system: read.system, direction: 'read', what: edges.join(' › ') }],
       repeat: { sequential: true },
       flow,
+      at: origin(ctx.index, block.span),
     },
   ];
 }
@@ -730,6 +777,7 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
       touches: [],
       repeat: { sequential: !(settings.concurrency !== undefined && settings.concurrency > 1) },
       flow: closed(flow, 'Done'),
+      at: origin(ctx.index, span),
     },
   ];
 }
@@ -775,6 +823,7 @@ function lowerIf(statement: IfStatement, ctx: Context): Step[] {
       })),
       ...(statement.elseArm === undefined ? {} : { otherwise: branch(statement.elseArm.body) }),
       doc: usesOf(factsOfSlots(conditions, ctx), ctx),
+      ...(conditions[0] === undefined ? {} : { at: origin(ctx.index, conditions[0].span) }),
     },
   ];
 }
@@ -787,6 +836,7 @@ function lowerReturn(value: RValue, span: Span, ctx: Context): Step[] {
     end: ctx.returns,
     name: text === undefined || text.length > 30 || text.includes('${') ? 'Return' : `Return ${text}`,
     doc: [sourceOf(ctx.index, span)],
+    at: origin(ctx.index, span),
   };
   return [...before, end];
 }
@@ -795,8 +845,9 @@ function lowerReturn(value: RValue, span: Span, ctx: Context): Step[] {
 
 function lowerAwait(expression: AwaitExpression, binding: string | undefined, ctx: Context): Step[] {
   const source = expression.source;
-  const doc = [sourceOf(ctx.index, expression.span)];
-  const result = binding === undefined ? {} : { result: binding };
+  const at = origin(ctx.index, expression.span);
+  const doc = [at.source];
+  const result = { ...(binding === undefined ? {} : { result: binding }), at };
   switch (source.kind) {
     case 'traversal': {
       const awaited = ctx.index.analysis.node('await', expression.span)?.source;
@@ -865,16 +916,17 @@ function lowerAwait(expression: AwaitExpression, binding: string | undefined, ct
 function lowerCombinator(combinator: CombinatorExpression, binding: string | undefined, span: Span, ctx: Context): Step[] {
   if (binding !== undefined) ctx.scope.delete(binding);
   if (combinator.arms.kind === 'dynamic') return [unmapped(`${combinator.kind} over arms built at run time`, span, ctx)];
-  const doc = [sourceOf(ctx.index, span)];
+  const at = origin(ctx.index, span);
+  const doc = [at.source];
   const arms = writtenArms(combinator.arms);
   switch (combinator.kind) {
     case 'race':
-      return [lowerRace(arms, doc, ctx)];
+      return [{ ...lowerRace(arms, doc, ctx), at }];
     case 'all':
     case 'parallel': {
       const settings = settingsOf(combinator.settings, ctx);
       if (settings.concurrency !== undefined) doc.push(`Concurrency limit ${settings.concurrency} (BPMN cannot express the limit; it is noted here).`);
-      return [{ kind: 'all', arms: arms.map((arm, position) => allArm(arm, position, ctx)), doc }];
+      return [{ kind: 'all', arms: arms.map((arm, position) => allArm(arm, position, ctx)), doc, at }];
     }
     default:
       return unreachable(combinator.kind);
@@ -894,7 +946,8 @@ function lowerArmRef(name: string, span: Span, ctx: Context): Flow {
   if (ctx.index.functions.has(name)) {
     ctx.index.calledQueue.push(name);
     const calls = ctx.index.processIds.get(name);
-    return [{ kind: 'task', task: 'call', look: 'plain', name, doc: [sourceOf(ctx.index, span)], touches: [], ...(calls === undefined ? {} : { calls }) }];
+    const at = origin(ctx.index, span);
+    return [{ kind: 'task', task: 'call', look: 'plain', name, doc: [at.source], touches: [], at, ...(calls === undefined ? {} : { calls }) }];
   }
   return [unmapped(`function value \`${name}\``, span, ctx)];
 }
@@ -930,7 +983,7 @@ function containsReturn(flow: Flow): boolean {
   });
 }
 
-function lowerRace(arms: ArmExpression[], doc: string[], ctx: Context): Step {
+function lowerRace(arms: ArmExpression[], doc: string[], ctx: Context): FirstEventStep | ScopeStep {
   const flows = arms.map((arm) => lowerArm(arm, { ...ctx, returns: 'terminate' }));
   const waits = flows.map(singleWait);
   const ties = 'Ties: when arms settle in the same moment listen-fire lands every one; BPMN takes one.';
@@ -966,11 +1019,25 @@ function closed(flow: Flow, name: string): Flow {
 
 function unmapped(what: string, span: Span, ctx: Context): TaskStep {
   ctx.index.warnings.push(`line ${span.start.line}: no BPMN mapping yet for ${what}; drawn as an "Unmapped" task`);
-  return { kind: 'task', task: 'unmapped', look: 'plain', name: `Unmapped: ${what}`, doc: [sourceOf(ctx.index, span)], touches: [] };
+  const at = origin(ctx.index, span);
+  return { kind: 'task', task: 'unmapped', look: 'plain', name: `Unmapped: ${what}`, doc: [at.source], touches: [], at };
 }
 
 function warner(index: ProgramIndex): (message: string) => void {
   return (message) => index.warnings.push(message);
+}
+
+function origin(index: ProgramIndex, span: Span): Origin {
+  return { lines: { start: span.start.line, end: span.end.line }, source: sourceOf(index, span) };
+}
+
+/** Steps drawn from expressions inside a statement: where those expressions
+ *  were written. */
+function originOfSlots(slots: ExprSlot[]): Origin | undefined {
+  const first = slots[0];
+  const last = slots.at(-1);
+  if (first === undefined || last === undefined) return undefined;
+  return { lines: { start: first.span.start.line, end: last.span.end.line }, source: slots.map((slot) => oneLine(slot.raw)).join('\n') };
 }
 
 /** The source text a span covers. */

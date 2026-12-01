@@ -1,0 +1,12 @@
+mail = connect `@lf/gmail` using team_mail
+
+function Note(go: <manual-[:Invocations]->>) {
+  write mail-[:Drafts]-> {
+    Subject: go.Text
+    Body ?: go.Text
+    To +: ["ops@acme.dev"]
+    Cc +?: ["lead@acme.dev"]
+  }
+}
+
+listen to manual-[:Invocations]-> fire Note

@@ -31,6 +31,25 @@ export type Look = 'ai' | 'read' | 'write' | 'decision' | 'failure' | 'plain';
 
 export type TaskKind = 'service' | 'user' | 'call' | 'unmapped';
 
+/** Where a step was written: its lines and the statement's text. A step
+ *  without one (a synthetic "Done") has no fact sheet. */
+export interface Origin {
+  lines: { start: number; end: number };
+  source: string;
+}
+
+/** How a write's field line lands: `:`, `?:`, `+:`, `+?:`. */
+export type FieldMode = 'replace' | 'fill' | 'append' | 'append-missing';
+
+export interface FieldSet {
+  field: string;
+  /** The value as written. */
+  value: string;
+  mode: FieldMode;
+  /** The record a `...e` spread writes every field of. */
+  from?: string;
+}
+
 export interface TaskStep {
   kind: 'task';
   task: TaskKind;
@@ -42,6 +61,11 @@ export interface TaskStep {
   touches: Touch[];
   /** The process a call activity calls. */
   calls?: string;
+  at?: Origin;
+  /** A write's field lines, in order. */
+  sets?: FieldSet[];
+  /** An AI extraction's fields, with their types as written. */
+  extracts?: Array<{ field: string; type?: string }>;
 }
 
 export type Trigger =
@@ -57,6 +81,7 @@ export interface WaitStep {
   doc: string[];
   /** The system whose arrival ends the wait, when there is one. */
   touches: Touch[];
+  at?: Origin;
 }
 
 export interface EndStep {
@@ -68,6 +93,7 @@ export interface EndStep {
   /** An error end's error: the failure message as written. */
   error?: string;
   doc: string[];
+  at?: Origin;
 }
 
 export interface ChoiceArm {
@@ -84,6 +110,7 @@ export interface ChoiceStep {
   /** The `else` arm. Absent: the gateway's default flow carries straight on. */
   otherwise?: Flow;
   doc: string[];
+  at?: Origin;
 }
 
 /** `all(f, g)`: a parallel split and join. */
@@ -91,6 +118,7 @@ export interface AllStep {
   kind: 'all';
   arms: Flow[];
   doc: string[];
+  at?: Origin;
 }
 
 /** `race(…)` whose arms are each one wait: an event-based gateway. */
@@ -98,6 +126,7 @@ export interface FirstEventStep {
   kind: 'firstEvent';
   arms: Array<{ wait: WaitStep; result?: string }>;
   doc: string[];
+  at?: Origin;
 }
 
 /** A subprocess: a traversal block, a `map`, a race of several steps, or an
@@ -110,6 +139,7 @@ export interface ScopeStep {
   touches: Touch[];
   repeat?: { sequential: boolean };
   flow: Flow;
+  at?: Origin;
 }
 
 export type Step = TaskStep | WaitStep | EndStep | ChoiceStep | AllStep | FirstEventStep | ScopeStep;
@@ -117,9 +147,9 @@ export type Step = TaskStep | WaitStep | EndStep | ChoiceStep | AllStep | FirstE
 export type Flow = Step[];
 
 export type Start =
-  | { kind: 'timer'; name: string; result?: string; cycle?: string; doc: string[] }
-  | { kind: 'none'; name: string; result?: string; doc: string[] }
-  | { kind: 'message'; name: string; result?: string; message: string; touch?: Touch; doc: string[] };
+  | { kind: 'timer'; name: string; result?: string; cycle?: string; doc: string[]; at?: Origin }
+  | { kind: 'none'; name: string; result?: string; doc: string[]; at?: Origin }
+  | { kind: 'message'; name: string; result?: string; message: string; touch?: Touch; doc: string[]; at?: Origin };
 
 export interface ProcessFlow {
   id: string;

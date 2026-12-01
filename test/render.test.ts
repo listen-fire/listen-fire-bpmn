@@ -15,6 +15,7 @@ const fixtures = join(import.meta.dirname, 'fixtures');
 const CATALOGS: Record<string, string> = {
   batch_approval: 'handbook',
   deal_review: 'handbook',
+  field_modes: 'handbook',
   github_triage: 'handbook',
   inbound_intake: 'handbook',
   payment_failed: 'project',
@@ -249,5 +250,45 @@ describe('the package', () => {
   it('states the version it exports', async () => {
     const manifest: { version: string } = JSON.parse(await readFile(join(import.meta.dirname, '..', 'package.json'), 'utf8'));
     expect(RENDERER_VERSION).toBe(manifest.version);
+  });
+});
+
+describe('the step facts', () => {
+  it('maps each write to its own fields, by the element id in the XML', async () => {
+    const { steps, xml } = await render('batch_approval');
+    const messages = steps
+      .filter((s) => s.kind === 'write')
+      .flatMap((s) => s.sets ?? [])
+      .filter((f) => f.field === 'Message')
+      .map((f) => f.value);
+    expect(messages).toEqual(['"Please decide: ${q.Url}"', '"Declined: ${go.Text}"']);
+    for (const step of steps) expect(xml).toContain(`id="${step.id}"`);
+    expect(new Set(steps.map((s) => s.id)).size).toBe(steps.length);
+  });
+
+  it('gives a write its system, lines and statement, and an extraction its fields', async () => {
+    const { steps } = await render('inbound_intake', { vocabulary: { attio: { name: 'Attio', icon: 'data:image/svg+xml,x' }, email: { name: 'Email' } } });
+    const write = steps.find((s) => s.kind === 'write');
+    expect(write).toMatchObject({
+      title: 'Write Attio Companies',
+      lines: { start: 11, end: 14 },
+      system: { name: 'Attio', icon: 'data:image/svg+xml,x' },
+      sets: [{ field: 'Name', value: 'company.name', mode: 'replace' }],
+    });
+    expect(write?.source.startsWith('write crm-[:Companies]-> {')).toBe(true);
+    expect(steps.find((s) => s.kind === 'ai')).toMatchObject({ result: 'company', extracts: [{ field: 'name', type: 'text' }] });
+    expect(steps.find((s) => s.kind === 'decision')).toMatchObject({ branches: ['company == null'] });
+  });
+
+  it('reads each field operator into its mode', async () => {
+    const { steps } = await render('field_modes');
+    expect(steps.find((s) => s.kind === 'write')?.sets?.map((f) => f.mode)).toEqual(['replace', 'fill', 'append', 'append-missing']);
+  });
+
+  it('gives no facts to an element no statement drew', async () => {
+    const { steps, reading } = await render('inbound_intake');
+    const done = reading.nodes.find((e) => e.name === 'Done');
+    expect(done).toBeDefined();
+    expect(steps.some((s) => s.id === done?.id)).toBe(false);
   });
 });

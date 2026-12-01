@@ -15,6 +15,7 @@ import {
 
 import { AnalysisIndex } from './analysis.js';
 import { renderBpmn } from './bpmn.js';
+import type { StepFacts } from './facts.js';
 import { lowerProgram } from './lower.js';
 import { FIRST_PARTY_VOCABULARY, type Vocabulary } from './vocabulary.js';
 
@@ -26,6 +27,8 @@ export type Rendering =
   | {
       ok: true;
       xml: string;
+      /** A fact sheet per step drawn from a statement, by element id. */
+      steps: StepFacts[];
       /** Things drawn as "Unmapped", or not drawn, each said once. */
       warnings: string[];
     }
@@ -71,6 +74,6 @@ export async function renderProgram(source: string, input: RenderInput): Promise
     languageVersion: input.languageVersion,
     ...(input.fileName === undefined ? {} : { fileName: input.fileName }),
   });
-  const xml = await renderBpmn(diagram, { exporterVersion: RENDERER_VERSION });
-  return { ok: true, xml, warnings: [...new Set(diagram.warnings)] };
+  const { xml, steps } = await renderBpmn(diagram, { exporterVersion: RENDERER_VERSION });
+  return { ok: true, xml, steps, warnings: [...new Set(diagram.warnings)] };
 }
