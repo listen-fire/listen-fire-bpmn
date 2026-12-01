@@ -36,6 +36,11 @@
   object-fit: contain;
 }
 
+.lf-bpmn .lf-task-icon {
+  width: 16px;
+  height: 16px;
+}
+
 .lf-bpmn .lf-chip { stroke: none; }
 .lf-bpmn .lf-chip.lf-blank {
   fill: rgba(14, 116, 144, 0.1);

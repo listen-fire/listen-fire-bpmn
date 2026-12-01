@@ -100,63 +100,63 @@ Each run's return is collected into lines.</bpmn:documentation>
   <bpmn:error id="Error_1" name="no #general channel" />
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_1">
-      <bpmndi:BPMNShape id="Participant_1_di" bpmnElement="Participant_1" isHorizontal="true" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="Participant_1_di" bpmnElement="Participant_1" isHorizontal="true" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="0" y="0" width="1634" height="319" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="97" y="107" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="70" y="147" width="89" height="42" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="SubProcess_1_di" bpmnElement="SubProcess_1" isExpanded="true" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="SubProcess_1_di" bpmnElement="SubProcess_1" isExpanded="true" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="209" y="40" width="512" height="169" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="StartEvent_2_di" bpmnElement="StartEvent_2" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="StartEvent_2_di" bpmnElement="StartEvent_2" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="239" y="116" width="36" height="36" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="ServiceTask_1_di" bpmnElement="ServiceTask_1" bioc:stroke="#2563eb" bioc:fill="#e8f0fe" color:background-color="#e8f0fe" color:border-color="#2563eb">
         <dc:Bounds x="325" y="89" width="130" height="90" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="275" y="134" />
         <di:waypoint x="325" y="134" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="ServiceTask_2_di" bpmnElement="ServiceTask_2" bioc:stroke="#2563eb" bioc:fill="#e8f0fe" color:background-color="#e8f0fe" color:border-color="#2563eb">
         <dc:Bounds x="505" y="94" width="100" height="80" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="455" y="134" />
         <di:waypoint x="505" y="134" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="655" y="116" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="655" y="156" width="36" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="605" y="134" />
         <di:waypoint x="655" y="134" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="133" y="125" />
         <di:waypoint x="209" y="125" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="ExclusiveGateway_1_di" bpmnElement="ExclusiveGateway_1" bioc:stroke="#b45309" bioc:fill="#fff4de" color:background-color="#fff4de" color:border-color="#b45309">
         <dc:Bounds x="771" y="100" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="721" y="125" />
         <di:waypoint x="771" y="125" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="EndEvent_2_di" bpmnElement="EndEvent_2" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="EndEvent_2_di" bpmnElement="EndEvent_2" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="917" y="210" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="896" y="250" width="78" height="29" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="796" y="150" />
         <di:waypoint x="796" y="228" />
         <di:waypoint x="917" y="228" />
@@ -167,14 +167,14 @@ Each run's return is collected into lines.</bpmn:documentation>
       <bpmndi:BPMNShape id="ServiceTask_3_di" bpmnElement="ServiceTask_3" bioc:stroke="#2563eb" bioc:fill="#e8f0fe" color:background-color="#e8f0fe" color:border-color="#2563eb">
         <dc:Bounds x="1024" y="80" width="100" height="90" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_7_di" bpmnElement="Flow_7" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_7_di" bpmnElement="Flow_7" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="821" y="125" />
         <di:waypoint x="1024" y="125" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="ExclusiveGateway_2_di" bpmnElement="ExclusiveGateway_2" bioc:stroke="#b45309" bioc:fill="#fff4de" color:background-color="#fff4de" color:border-color="#b45309">
         <dc:Bounds x="1174" y="100" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_8_di" bpmnElement="Flow_8" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_8_di" bpmnElement="Flow_8" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1124" y="125" />
         <di:waypoint x="1174" y="125" />
       </bpmndi:BPMNEdge>
@@ -184,7 +184,7 @@ Each run's return is collected into lines.</bpmn:documentation>
           <dc:Bounds x="1274" y="250" width="84" height="29" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1199" y="150" />
         <di:waypoint x="1199" y="228" />
         <di:waypoint x="1298" y="228" />
@@ -195,55 +195,55 @@ Each run's return is collected into lines.</bpmn:documentation>
       <bpmndi:BPMNShape id="ServiceTask_4_di" bpmnElement="ServiceTask_4" bioc:stroke="#4d7c0f" bioc:fill="#eef5d9" color:background-color="#eef5d9" color:border-color="#4d7c0f">
         <dc:Bounds x="1408" y="85" width="100" height="80" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1224" y="125" />
         <di:waypoint x="1408" y="125" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="EndEvent_4_di" bpmnElement="EndEvent_4" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="EndEvent_4_di" bpmnElement="EndEvent_4" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="1558" y="107" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="1562" y="147" width="29" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_11_di" bpmnElement="Flow_11" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_11_di" bpmnElement="Flow_11" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1508" y="125" />
         <di:waypoint x="1558" y="125" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="Participant_2_di" bpmnElement="Participant_2" isHorizontal="true" bioc:stroke="#64748b" bioc:fill="#f1f3f7" color:background-color="#f1f3f7" color:border-color="#64748b">
+      <bpmndi:BPMNShape id="Participant_2_di" bpmnElement="Participant_2" isHorizontal="true" bioc:stroke="#5b6275" bioc:fill="#f6f7f9" color:background-color="#f6f7f9" color:border-color="#5b6275">
         <dc:Bounds x="0" y="371" width="1634" height="40" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="Participant_3_di" bpmnElement="Participant_3" isHorizontal="true" bioc:stroke="#64748b" bioc:fill="#f1f3f7" color:background-color="#f1f3f7" color:border-color="#64748b">
+      <bpmndi:BPMNShape id="Participant_3_di" bpmnElement="Participant_3" isHorizontal="true" bioc:stroke="#5b6275" bioc:fill="#f6f7f9" color:background-color="#f6f7f9" color:border-color="#5b6275">
         <dc:Bounds x="0" y="437" width="1634" height="40" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="MessageFlow_1_di" bpmnElement="MessageFlow_1" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_1_di" bpmnElement="MessageFlow_1" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="465" y="371" />
         <di:waypoint x="465" y="209" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="470" y="339" width="62" height="29" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="MessageFlow_2_di" bpmnElement="MessageFlow_2" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_2_di" bpmnElement="MessageFlow_2" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="390" y="371" />
         <di:waypoint x="390" y="179" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="395" y="326" width="65" height="42" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="MessageFlow_3_di" bpmnElement="MessageFlow_3" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_3_di" bpmnElement="MessageFlow_3" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="555" y="371" />
         <di:waypoint x="555" y="174" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="560" y="352" width="86" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="MessageFlow_4_di" bpmnElement="MessageFlow_4" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_4_di" bpmnElement="MessageFlow_4" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="1074" y="437" />
         <di:waypoint x="1074" y="170" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="1079" y="418" width="80" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="MessageFlow_5_di" bpmnElement="MessageFlow_5" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_5_di" bpmnElement="MessageFlow_5" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="1458" y="165" />
         <di:waypoint x="1458" y="437" />
         <bpmndi:BPMNLabel>

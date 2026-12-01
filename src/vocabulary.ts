@@ -8,11 +8,20 @@
  *  on the engine's contracts. */
 export type EventPhrases = Readonly<Record<string, readonly { readonly template: string }[]>>;
 
+/** A module manifest's own mark: one SVG path, filled unless `fill` is
+ *  false (then stroked). */
+export interface BrandMark {
+  d: string;
+  viewBox?: string;
+  fill?: boolean;
+}
+
 export interface SystemWords {
   /** The system's name as a person knows it. */
   name: string;
-  /** An image the viewer draws beside the system's pool: a URL or a data URI. */
-  icon?: string;
+  /** An image the viewer draws beside the system's pool: a URL, a data URI,
+   *  or the module's mark, drawn in ink. */
+  icon?: string | BrandMark;
   /** The module's declared wording for what starts a listen on it. */
   eventPhrase?: EventPhrases;
   /** The address a person writes to for this system's inbound listens, which
@@ -45,23 +54,74 @@ export const FIRST_PARTY_VOCABULARY: Vocabulary = {
   whatsapp: { name: 'WhatsApp' },
 };
 
+/** What a module manifest says about itself, as the host has it. */
+export interface ManifestWords {
+  adapterType: string;
+  displayName: string;
+  vocabulary?: { icon?: BrandMark | null; eventPhrase?: EventPhrases };
+}
+
+/** The vocabulary a host's installed modules declare, with the inbound
+ *  address the host provisioned for an adapter, where it has one. */
+export function vocabularyFromManifests(
+  manifests: readonly ManifestWords[],
+  options: { addresses?: Readonly<Record<string, string>> } = {},
+): Vocabulary {
+  const words: Record<string, SystemWords> = {};
+  for (const manifest of manifests) {
+    const icon = manifest.vocabulary?.icon ?? undefined;
+    const eventPhrase = manifest.vocabulary?.eventPhrase;
+    const address = options.addresses?.[manifest.adapterType];
+    words[manifest.adapterType] = {
+      name: manifest.displayName,
+      ...(icon === undefined ? {} : { icon: markUri(icon) }),
+      ...(eventPhrase === undefined ? {} : { eventPhrase }),
+      ...(address === undefined ? {} : { address }),
+    };
+  }
+  return words;
+}
+
+const INK = '#0b0d12';
+
+/** A mark as an image a sandboxed page can show: a `data:` SVG in ink. */
+export function markUri(mark: BrandMark): string {
+  const paint = mark.fill === false ? `fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"` : `fill="${INK}"`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${mark.viewBox ?? '0 0 24 24'}"><path d="${mark.d}" ${paint}/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** A system's icon as an image source. */
+export function iconUri(icon: string | BrandMark): string {
+  return typeof icon === 'string' ? icon : markUri(icon);
+}
+
 /** A vocabulary read from JSON, refused by what is wrong with it. */
 export function vocabularyFrom(value: unknown): Vocabulary {
   if (!isRecord(value)) throw new Error('a vocabulary is a JSON object of adapter → { "name": …, "icon"?: … }');
   const words: Record<string, SystemWords> = {};
   for (const [adapter, entry] of Object.entries(value)) {
     if (!isRecord(entry) || typeof entry.name !== 'string') throw new Error(`vocabulary entry "${adapter}" needs a "name" string`);
-    if (entry.icon !== undefined && typeof entry.icon !== 'string') throw new Error(`vocabulary entry "${adapter}": "icon" is a string`);
+    const icon = entry.icon === undefined ? undefined : iconFrom(entry.icon, adapter);
     if (entry.address !== undefined && typeof entry.address !== 'string') throw new Error(`vocabulary entry "${adapter}": "address" is a string`);
     const eventPhrase = entry.eventPhrase === undefined ? undefined : eventPhrasesFrom(entry.eventPhrase, adapter);
     words[adapter] = {
       name: entry.name,
-      ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+      ...(icon === undefined ? {} : { icon }),
       ...(eventPhrase === undefined ? {} : { eventPhrase }),
       ...(entry.address === undefined ? {} : { address: entry.address }),
     };
   }
   return words;
+}
+
+function iconFrom(value: unknown, adapter: string): string | BrandMark {
+  if (typeof value === 'string') return value;
+  const refused = new Error(`vocabulary entry "${adapter}": "icon" is a string or a mark { "d": …, "viewBox"?: …, "fill"?: … }`);
+  if (!isRecord(value) || typeof value.d !== 'string') throw refused;
+  if (value.viewBox !== undefined && typeof value.viewBox !== 'string') throw refused;
+  if (value.fill !== undefined && typeof value.fill !== 'boolean') throw refused;
+  return { d: value.d, ...(value.viewBox === undefined ? {} : { viewBox: value.viewBox }), ...(value.fill === undefined ? {} : { fill: value.fill }) };
 }
 
 function eventPhrasesFrom(value: unknown, adapter: string): EventPhrases {

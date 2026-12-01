@@ -22,6 +22,9 @@ interface DiagramElement {
   type: string;
   labelTarget?: unknown;
   businessObject?: { $attrs?: Record<string, string>; implementation?: string };
+  /** A connection's ends. */
+  source?: DiagramElement;
+  target?: DiagramElement;
 }
 
 /** Marks an imported diagram for the stylesheet. Call it after `importXML`.
@@ -32,7 +35,18 @@ export function styleDiagram(viewer: BpmnViewer): void {
   const overlays = viewer.get('overlays');
   const container = canvas.getContainer();
   container.classList.add('lf-bpmn');
+  const systemIcons = new Map<string, Set<string>>();
   viewer.get('elementRegistry').forEach((element) => {
+    if (element.type === 'bpmn:MessageFlow') {
+      for (const [step, pool] of [
+        [element.source, element.target],
+        [element.target, element.source],
+      ]) {
+        const icon = pool?.businessObject?.$attrs?.['lf:icon'];
+        if (step === undefined || !isTask(step) || icon === undefined) continue;
+        systemIcons.set(step.id, (systemIcons.get(step.id) ?? new Set()).add(icon));
+      }
+    }
     if (element.labelTarget !== undefined) return;
     const attrs = element.businessObject?.$attrs ?? {};
     const kind = attrs['lf:kind'];
@@ -44,6 +58,15 @@ export function styleDiagram(viewer: BpmnViewer): void {
     const icon = attrs['lf:icon'];
     if (icon !== undefined) overlays.add(element.id, 'lf-icon', { position: { top: 10, left: 8 }, html: image(container.ownerDocument, icon) });
   });
+  // A step that reaches exactly one system wears its icon; one that reaches
+  // several would be guessing which to show. diagram-js puts an overlay's left
+  // edge `right` short of the shape's right edge, so 22 keeps a 16px icon 6px
+  // inside it.
+  for (const [id, icons] of systemIcons) {
+    const [icon] = icons;
+    if (icons.size !== 1 || icon === undefined) continue;
+    overlays.add(id, 'lf-icon', { position: { top: 6, right: 22 }, html: image(container.ownerDocument, icon, 'lf-icon lf-task-icon') });
+  }
   chips(container);
 }
 
@@ -54,9 +77,13 @@ function badge(document: Document): HTMLElement {
   return span;
 }
 
-function image(document: Document, src: string): HTMLElement {
+function isTask(element: DiagramElement): boolean {
+  return element.type.endsWith('Task') || element.type === 'bpmn:CallActivity';
+}
+
+function image(document: Document, src: string, className = 'lf-icon'): HTMLElement {
   const img = document.createElement('img');
-  img.className = 'lf-icon';
+  img.className = className;
   img.alt = '';
   img.src = src;
   return img;

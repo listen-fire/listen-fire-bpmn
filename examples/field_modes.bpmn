@@ -33,10 +33,10 @@ Queries are carried as text, types are dropped, and expressions are folded into 
   </bpmn:process>
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_1">
-      <bpmndi:BPMNShape id="Participant_1_di" bpmnElement="Participant_1" isHorizontal="true" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="Participant_1_di" bpmnElement="Participant_1" isHorizontal="true" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="0" y="0" width="510" height="171" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="95" y="62" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="70" y="102" width="85" height="29" />
@@ -45,24 +45,24 @@ Queries are carried as text, types are dropped, and expressions are folded into 
       <bpmndi:BPMNShape id="ServiceTask_1_di" bpmnElement="ServiceTask_1" bioc:stroke="#4d7c0f" bioc:fill="#eef5d9" color:background-color="#eef5d9" color:border-color="#4d7c0f">
         <dc:Bounds x="205" y="40" width="100" height="80" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="131" y="80" />
         <di:waypoint x="205" y="80" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="EndEvent_1_di" bpmnElement="EndEvent_1" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="355" y="62" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="359" y="102" width="29" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="305" y="80" />
         <di:waypoint x="355" y="80" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="Participant_2_di" bpmnElement="Participant_2" isHorizontal="true" bioc:stroke="#64748b" bioc:fill="#f1f3f7" color:background-color="#f1f3f7" color:border-color="#64748b">
+      <bpmndi:BPMNShape id="Participant_2_di" bpmnElement="Participant_2" isHorizontal="true" bioc:stroke="#5b6275" bioc:fill="#f6f7f9" color:background-color="#f6f7f9" color:border-color="#5b6275">
         <dc:Bounds x="0" y="211" width="510" height="40" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="MessageFlow_1_di" bpmnElement="MessageFlow_1" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_1_di" bpmnElement="MessageFlow_1" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="255" y="120" />
         <di:waypoint x="255" y="211" />
         <bpmndi:BPMNLabel>

@@ -42,6 +42,7 @@
     "@listen-fire/movement-lang": "0.16.1",
     "@types/node": "22.15.30",
     "bpmn-js": "17.11.1",
+    "jsdom": "25.0.1",
     "playwright": "1.64.1",
     "typescript": "5.5.4",
     "vitest": "3.2.4"

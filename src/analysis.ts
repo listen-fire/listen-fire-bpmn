@@ -16,7 +16,7 @@ import {
 } from '@listen-fire/movement-lang';
 
 import type { System } from './flow.js';
-import { resolveEventPhrase, type Vocabulary } from './vocabulary.js';
+import { iconUri, resolveEventPhrase, type Vocabulary } from './vocabulary.js';
 
 export type NodeOf<K extends StoryNode['kind']> = Extract<StoryNode, { kind: K }>;
 
@@ -135,7 +135,7 @@ function systemsOf(analysis: StoryAnalysis, vocabulary: Vocabulary): System[] {
       binding,
       adapter,
       display,
-      ...(words?.icon === undefined ? {} : { icon: words.icon }),
+      ...(words?.icon === undefined ? {} : { icon: iconUri(words.icon) }),
       ...(startPhrase === undefined ? {} : { startPhrase }),
     };
   });

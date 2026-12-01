@@ -111,10 +111,10 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
   <bpmn:error id="Error_1" name="no #dealflow channel" />
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_1">
-      <bpmndi:BPMNShape id="Participant_1_di" bpmnElement="Participant_1" isHorizontal="true" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="Participant_1_di" bpmnElement="Participant_1" isHorizontal="true" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="0" y="0" width="1539" height="309" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="StartEvent_1_di" bpmnElement="StartEvent_1" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="95" y="86" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="70" y="126" width="85" height="29" />
@@ -123,14 +123,14 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
       <bpmndi:BPMNShape id="ServiceTask_1_di" bpmnElement="ServiceTask_1" bioc:stroke="#2563eb" bioc:fill="#e8f0fe" color:background-color="#e8f0fe" color:border-color="#2563eb">
         <dc:Bounds x="205" y="59" width="100" height="90" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="131" y="104" />
         <di:waypoint x="205" y="104" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="ExclusiveGateway_1_di" bpmnElement="ExclusiveGateway_1" bioc:stroke="#b45309" bioc:fill="#fff4de" color:background-color="#fff4de" color:border-color="#b45309">
         <dc:Bounds x="355" y="79" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="305" y="104" />
         <di:waypoint x="355" y="104" />
       </bpmndi:BPMNEdge>
@@ -140,7 +140,7 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
           <dc:Bounds x="455" y="229" width="88" height="29" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_3_di" bpmnElement="Flow_3" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="380" y="129" />
         <di:waypoint x="380" y="207" />
         <di:waypoint x="481" y="207" />
@@ -151,14 +151,14 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
       <bpmndi:BPMNShape id="ServiceTask_2_di" bpmnElement="ServiceTask_2" bioc:stroke="#4d7c0f" bioc:fill="#eef5d9" color:background-color="#eef5d9" color:border-color="#4d7c0f">
         <dc:Bounds x="593" y="59" width="100" height="90" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_4_di" bpmnElement="Flow_4" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="405" y="104" />
         <di:waypoint x="593" y="104" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="EventBasedGateway_1_di" bpmnElement="EventBasedGateway_1" bioc:stroke="#b45309" bioc:fill="#fff4de" color:background-color="#fff4de" color:border-color="#b45309">
         <dc:Bounds x="743" y="79" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_5_di" bpmnElement="Flow_5" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="693" y="104" />
         <di:waypoint x="743" y="104" />
       </bpmndi:BPMNEdge>
@@ -168,17 +168,17 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
           <dc:Bounds x="843" y="40" width="80" height="42" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_6_di" bpmnElement="Flow_6" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="793" y="104" />
         <di:waypoint x="865" y="104" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="IntermediateCatchEvent_2_di" bpmnElement="IntermediateCatchEvent_2" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="IntermediateCatchEvent_2_di" bpmnElement="IntermediateCatchEvent_2" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="852" y="182" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="843" y="222" width="54" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_7_di" bpmnElement="Flow_7" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_7_di" bpmnElement="Flow_7" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="768" y="129" />
         <di:waypoint x="768" y="200" />
         <di:waypoint x="852" y="200" />
@@ -186,14 +186,14 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
       <bpmndi:BPMNShape id="ExclusiveGateway_2_di" bpmnElement="ExclusiveGateway_2" bioc:stroke="#b45309" bioc:fill="#fff4de" color:background-color="#fff4de" color:border-color="#b45309">
         <dc:Bounds x="1013" y="79" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_8_di" bpmnElement="Flow_8" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_8_di" bpmnElement="Flow_8" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="901" y="104" />
         <di:waypoint x="1013" y="104" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="929" y="85" width="74" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_9_di" bpmnElement="Flow_9" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="888" y="200" />
         <di:waypoint x="1038" y="200" />
         <di:waypoint x="1038" y="129" />
@@ -201,14 +201,14 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
       <bpmndi:BPMNShape id="ExclusiveGateway_3_di" bpmnElement="ExclusiveGateway_3" bioc:stroke="#b45309" bioc:fill="#fff4de" color:background-color="#fff4de" color:border-color="#b45309">
         <dc:Bounds x="1113" y="79" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_10_di" bpmnElement="Flow_10" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1063" y="104" />
         <di:waypoint x="1113" y="104" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNShape id="ServiceTask_3_di" bpmnElement="ServiceTask_3" bioc:stroke="#4d7c0f" bioc:fill="#eef5d9" color:background-color="#eef5d9" color:border-color="#4d7c0f">
         <dc:Bounds x="1213" y="189" width="100" height="80" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_11_di" bpmnElement="Flow_11" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_11_di" bpmnElement="Flow_11" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1138" y="129" />
         <di:waypoint x="1138" y="229" />
         <di:waypoint x="1213" y="229" />
@@ -219,43 +219,43 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
       <bpmndi:BPMNShape id="ExclusiveGateway_4_di" bpmnElement="ExclusiveGateway_4" bioc:stroke="#b45309" bioc:fill="#fff4de" color:background-color="#fff4de" color:border-color="#b45309">
         <dc:Bounds x="1363" y="79" width="50" height="50" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_12_di" bpmnElement="Flow_12" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_12_di" bpmnElement="Flow_12" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1163" y="104" />
         <di:waypoint x="1363" y="104" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="Flow_13_di" bpmnElement="Flow_13" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_13_di" bpmnElement="Flow_13" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1313" y="229" />
         <di:waypoint x="1388" y="229" />
         <di:waypoint x="1388" y="129" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="EndEvent_2_di" bpmnElement="EndEvent_2" bioc:stroke="#334155" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#334155">
+      <bpmndi:BPMNShape id="EndEvent_2_di" bpmnElement="EndEvent_2" bioc:stroke="#2f3442" bioc:fill="#ffffff" color:background-color="#ffffff" color:border-color="#2f3442">
         <dc:Bounds x="1463" y="86" width="36" height="36" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="1467" y="126" width="29" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="Flow_14_di" bpmnElement="Flow_14" bioc:stroke="#334155" color:border-color="#334155">
+      <bpmndi:BPMNEdge id="Flow_14_di" bpmnElement="Flow_14" bioc:stroke="#2f3442" color:border-color="#2f3442">
         <di:waypoint x="1413" y="104" />
         <di:waypoint x="1463" y="104" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNShape id="Participant_2_di" bpmnElement="Participant_2" isHorizontal="true" bioc:stroke="#64748b" bioc:fill="#f1f3f7" color:background-color="#f1f3f7" color:border-color="#64748b">
+      <bpmndi:BPMNShape id="Participant_2_di" bpmnElement="Participant_2" isHorizontal="true" bioc:stroke="#5b6275" bioc:fill="#f6f7f9" color:background-color="#f6f7f9" color:border-color="#5b6275">
         <dc:Bounds x="0" y="349" width="1539" height="40" />
       </bpmndi:BPMNShape>
-      <bpmndi:BPMNEdge id="MessageFlow_1_di" bpmnElement="MessageFlow_1" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_1_di" bpmnElement="MessageFlow_1" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="255" y="349" />
         <di:waypoint x="255" y="149" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="260" y="330" width="80" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="MessageFlow_2_di" bpmnElement="MessageFlow_2" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_2_di" bpmnElement="MessageFlow_2" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="643" y="149" />
         <di:waypoint x="643" y="349" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="648" y="330" width="84" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="MessageFlow_3_di" bpmnElement="MessageFlow_3" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_3_di" bpmnElement="MessageFlow_3" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="909" y="349" />
         <di:waypoint x="909" y="134" />
         <di:waypoint x="883" y="134" />
@@ -264,7 +264,7 @@ Ties: when arms settle in the same moment listen-fire lands every one; BPMN take
           <dc:Bounds x="914" y="330" width="70" height="16" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="MessageFlow_4_di" bpmnElement="MessageFlow_4" bioc:stroke="#64748b" color:border-color="#64748b">
+      <bpmndi:BPMNEdge id="MessageFlow_4_di" bpmnElement="MessageFlow_4" bioc:stroke="#8b92a5" color:border-color="#8b92a5">
         <di:waypoint x="1263" y="269" />
         <di:waypoint x="1263" y="349" />
         <bpmndi:BPMNLabel>

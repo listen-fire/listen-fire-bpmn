@@ -66,12 +66,12 @@ const PALETTE: Record<Kind, { stroke: string; fill: string }> = {
   write: { stroke: '#4d7c0f', fill: '#eef5d9' },
   decision: { stroke: '#b45309', fill: '#fff4de' },
   failure: { stroke: '#dc2626', fill: '#fdecec' },
-  system: { stroke: '#64748b', fill: '#f1f3f7' },
-  pool: { stroke: '#334155', fill: '#ffffff' },
-  plain: { stroke: '#334155', fill: '#ffffff' },
+  system: { stroke: '#5b6275', fill: '#f6f7f9' },
+  pool: { stroke: '#2f3442', fill: '#ffffff' },
+  plain: { stroke: '#2f3442', fill: '#ffffff' },
 };
-const SEQUENCE_FLOW_STROKE = '#334155';
-const MESSAGE_FLOW_STROKE = '#64748b';
+const SEQUENCE_FLOW_STROKE = '#2f3442';
+const MESSAGE_FLOW_STROKE = '#8b92a5';
 
 interface Rect {
   x: number;

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { initParser, storyAnalysisInRust } from '@listen-fire/movement-lang';
 import { chromium } from 'playwright';
 
-import { renderProgram } from '../dist/index.js';
+import { FIRST_PARTY_VOCABULARY, renderProgram, vocabularyFromManifests } from '../dist/index.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = join(root, 'test', 'fixtures');
@@ -17,6 +17,16 @@ const out = join(root, 'review');
 const PIN = '0.16.1';
 const CATALOG = { payment_failed: 'project' };
 const ORIGIN = 'http://review.invalid';
+// Two marks, as a module manifest declares them, so the review shows icons on
+// pools and on the tasks that reach them.
+const VOCABULARY = {
+  ...FIRST_PARTY_VOCABULARY,
+  ...vocabularyFromManifests([
+    { adapterType: 'attio', displayName: 'Attio', vocabulary: { icon: { d: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z' } } },
+    { adapterType: 'slack', displayName: 'Slack', vocabulary: { icon: { d: 'M9 3v18M15 3v18M3 9h18M3 15h18', fill: false } } },
+    { adapterType: 'stripe', displayName: 'Stripe', vocabulary: { icon: { d: 'M4 6h16v12H4z' } } },
+  ]),
+};
 
 const files = {
   '/bpmn-viewer.js': join(root, 'node_modules/bpmn-js/dist/bpmn-navigated-viewer.production.min.js'),
@@ -71,7 +81,7 @@ for (const name of names) {
   const source = await readFile(join(fixtures, `${name}.mvt`), 'utf8');
   const snapshot = JSON.parse(await readFile(join(fixtures, 'catalogs', `${CATALOG[name] ?? 'handbook'}.json`), 'utf8'));
   const analysis = storyAnalysisInRust(source, snapshot, { languageVersion: PIN });
-  const rendering = await renderProgram(source, { analysis, languageVersion: PIN, fileName: `${name}.mvt` });
+  const rendering = await renderProgram(source, { analysis, languageVersion: PIN, fileName: `${name}.mvt`, vocabulary: VOCABULARY });
   if (!rendering.ok) throw new Error(`${name} does not check`);
   await writeFile(join(out, `${name}.bpmn`), rendering.xml);
   for (const theme of ['light', 'dark']) {

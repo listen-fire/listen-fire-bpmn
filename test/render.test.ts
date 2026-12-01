@@ -5,6 +5,7 @@ import { initParser, storyAnalysisInRust, type CatalogSnapshot } from '@listen-f
 import { describe, expect, it } from 'vitest';
 
 import { RENDERER_VERSION, renderProgram, type RenderInput } from '../src/render.js';
+import { vocabularyFromManifests } from '../src/vocabulary.js';
 import { readBack, type Reading } from './check.js';
 
 const PIN = '0.16.1';
@@ -290,5 +291,30 @@ describe('the step facts', () => {
     const done = reading.nodes.find((e) => e.name === 'Done');
     expect(done).toBeDefined();
     expect(steps.some((s) => s.id === done?.id)).toBe(false);
+  });
+});
+
+describe('manifest words', () => {
+  const vocabulary = vocabularyFromManifests(
+    [
+      { adapterType: 'attio', displayName: 'Attio', vocabulary: { icon: { d: 'M0 0h24v24H0z' } } },
+      { adapterType: 'email', displayName: 'Email' },
+    ],
+    { addresses: { email: 'in+x@acme.dev' } },
+  );
+
+  it('names each system and turns its mark into an image', () => {
+    expect(vocabulary.attio?.name).toBe('Attio');
+    expect(vocabulary.attio?.icon).toMatch(/^data:image\/svg\+xml,/);
+    expect(vocabulary.email?.address).toBe('in+x@acme.dev');
+  });
+
+  it('draws the mark on the system pool, in the brand greys', async () => {
+    const { xml } = await render('inbound_intake', { vocabulary });
+    expect(xml).toMatch(/<bpmn:participant id="Participant_\d+" name="Attio" lf:kind="system" lf:icon="data:image\/svg\+xml,/);
+    const attio = /<bpmndi:BPMNShape id="(Participant_\d+)_di"[^>]*>/g;
+    const shapes = [...xml.matchAll(attio)].map((m) => m[0]);
+    expect(shapes.some((shape) => shape.includes('bioc:stroke="#5b6275"') && shape.includes('bioc:fill="#f6f7f9"'))).toBe(true);
+    expect(xml).not.toMatch(/#334155|#64748b/);
   });
 });

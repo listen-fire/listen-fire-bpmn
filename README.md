@@ -27,7 +27,7 @@ import { renderProgram } from '@listen-fire/bpmn';
 await initParser();
 const analysis = storyAnalysisInRust(source, catalogSnapshot, { languageVersion: pin });
 const rendering = await renderProgram(source, { analysis, languageVersion: pin, vocabulary });
-if (rendering.ok) show(rendering.xml);
+if (rendering.ok) show(rendering.xml, rendering.steps);
 else report(rendering.diagnostics);
 ```
 
@@ -45,6 +45,19 @@ else report(rendering.diagnostics);
   first template whose every `{slot}` has a value wins, as on the hosted
   platform. A path listen's WHERE fills no slot; only an `address` the host
   puts in the entry does. If no template renders, the label is the derived one.
+- An `icon` is a URL, a data URI, or the module's own mark
+  (`{ d, viewBox?, fill? }`), which is drawn in ink as a `data:` SVG, so a
+  sandboxed page can show it.
+- A host holding its modules' manifests builds the vocabulary with
+  `vocabularyFromManifests(manifests, { addresses })`: each manifest's
+  `displayName`, `vocabulary.icon` and `vocabulary.eventPhrase`, plus the
+  inbound address the host provisioned for an adapter.
+- `steps` is a fact sheet per step drawn from a statement, keyed by the
+  element's `id` in the XML: its kind, title, result, lines, the statement as
+  written, its one system, and a write's field lines (`sets`, with each line's
+  mode), an extraction's fields (`extracts`) or a decision's conditions
+  (`branches`). A host shows a selected step's fields from it. Synthetic
+  elements ("Done", an arm's box) have none.
 - A program whose check has an error gets `{ ok: false, diagnostics }`, and
   no diagram.
 
@@ -74,7 +87,8 @@ styleDiagram(viewer);
 ```
 
 - `styleDiagram` adds the AI badge, each system's icon, and a chip behind
-  each blank and each result name.
+  each blank and each result name. A task whose message flows reach exactly
+  one system with an icon shows that icon in its top right corner.
 - Light shows the file's own colours. For dark, add the class `lf-dark` to
   the element given to bpmn-js, or to any ancestor of it.
 - The bpmn.io watermark is never hidden.
