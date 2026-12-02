@@ -136,28 +136,30 @@ export function lowerProgram(input: LowerInput): Diagram {
   const drawing: Drawing = { processIds: new Map(), calledQueue: [], warnings: [], files: new Map(), input };
   const index = indexFile({ program: input.program, source: input.source, analysis: input.analysis }, drawing);
   const processes: ProcessFlow[] = [];
-  const fired = new Map<string, Start[]>();
+  // By `processKey`: a listen may fire a movement of an imported file.
+  const fired = new Map<string, { file: ProgramIndex; fn: MovementDeclaration; starts: Start[] }>();
   for (const statement of input.program.statements) {
     if (statement.kind !== 'listen') continue;
-    const fn = index.functions.get(statement.movement);
-    if (fn === undefined) {
-      index.warnings.push(`listen fires \`${statement.movement}\`, which is not declared in this file; not drawn`);
+    const target = functionNamed(statement.movement, index);
+    const fn = target?.file.functions.get(target.name);
+    if (target === undefined || fn === undefined) {
+      const imported = index.imports.get(statement.movement);
+      const why = imported === undefined ? 'which is not declared in this file' : `imported from \`${imported.path}\`, which the catalog snapshot does not give`;
+      index.warnings.push(`listen fires \`${statement.movement}\`, ${why}; not drawn`);
       continue;
     }
-    fired.set(fn.name, [...(fired.get(fn.name) ?? []), startOf(statement, fn, index)]);
+    const key = processKey(target.file.path, target.name);
+    const entry = fired.get(key) ?? { file: target.file, fn, starts: [] };
+    entry.starts.push(startOf(statement, fn, index));
+    fired.set(key, entry);
   }
-  for (const [name, starts] of fired) {
-    const fn = index.functions.get(name);
-    if (fn !== undefined) processes.push(lowerFunction(fn, starts, index, input.fileName));
-  }
-  const drawn = new Set([...fired.keys()].map((name) => processKey(undefined, name)));
-  const drawnFiles = new Set([index]);
+  for (const { file, fn, starts } of fired.values()) processes.push(lowerFunction(fn, starts, file, file.path ?? input.fileName));
+  const drawn = new Set(fired.keys());
   for (let next = drawing.calledQueue.shift(); next !== undefined; next = drawing.calledQueue.shift()) {
     const fn = next.file.functions.get(next.name);
     const key = processKey(next.file.path, next.name);
     if (fn === undefined || drawn.has(key)) continue;
     drawn.add(key);
-    drawnFiles.add(next.file);
     const start: Start = { kind: 'none', name: 'Called', doc: ['Started by a call from another function.'] };
     processes.push(lowerFunction(fn, [start], next.file, next.file.path ?? input.fileName));
   }
@@ -165,16 +167,18 @@ export function lowerProgram(input: LowerInput): Diagram {
   for (const name of index.functions.keys()) {
     if (!drawn.has(processKey(undefined, name))) index.warnings.push(`function \`${name}\` is neither fired by a listen nor called; not drawn`);
   }
-  return { processes, systems: systemsOf(drawnFiles), warnings: drawing.warnings };
+  const touched = new Map<string, System>();
+  for (const process of processes) systemsTouched(process.flow, process.starts, touched);
+  return { processes, systems: systemsOf(input.analysis.systems, touched), warnings: drawing.warnings };
 }
 
-/** Every drawn file's systems, one pool each: a library that writes a system
- *  the root also connects writes the same pool. */
-function systemsOf(files: Iterable<ProgramIndex>): System[] {
-  const systems = new Map<string, System>();
-  for (const file of files) {
-    for (const system of file.analysis.systems) if (!systems.has(systemKey(system))) systems.set(systemKey(system), system);
-  }
+/** The root's systems, touched or not, then each system a drawn step of an
+ *  imported file touches: one pool each, so a library that writes a system
+ *  the root connects writes the same pool. A library's other connections
+ *  serve movements this diagram does not draw. */
+function systemsOf(root: System[], touched: Map<string, System>): System[] {
+  const systems = new Map(root.map((system) => [systemKey(system), system]));
+  for (const [key, system] of touched) if (!systems.has(key)) systems.set(key, system);
   return [...systems.values()];
 }
 
@@ -306,26 +310,35 @@ function scheduleOf(step: StoryWalk['steps'][number] | undefined): { cycle?: str
 function lowerFunction(fn: MovementDeclaration, starts: Start[], index: ProgramIndex, fileName: string | undefined): ProcessFlow {
   const ctx: Context = { index, scope: new Map(index.fileScope), returns: 'none' };
   const flow = closed(lowerBody(fn.body, ctx), 'Done');
-  const touched = new Set<string>();
-  collectSystems(flow, touched);
-  for (const start of starts) if (start.kind === 'message' && start.touch !== undefined) touched.add(start.touch.system.display);
+  const touched = new Map<string, System>();
+  systemsTouched(flow, starts, touched);
   const doc = [
     `Function \`${fn.name}\`${fileName === undefined ? '' : ` in ${fileName}`}, drawn by @listen-fire/bpmn from the checked program.`,
-    touched.size > 0 ? `Connected systems it touches: ${[...touched].join(', ')}.` : 'It touches no connected system.',
+    touched.size > 0 ? `Connected systems it touches: ${[...touched.values()].map((system) => system.display).join(', ')}.` : 'It touches no connected system.',
     'Queries are carried as text, types are dropped, and expressions are folded into the steps that use them; the program is the authority.',
   ];
   return { id: index.drawing.processIds.get(processKey(index.path, fn.name)) ?? `Process_${slug(fn.name)}`, name: fn.name, doc, starts, flow };
 }
 
-function collectSystems(flow: Flow, into: Set<string>): void {
+/** The systems a process's starts and steps read or write, by `systemKey`. */
+function systemsTouched(flow: Flow, starts: Start[], into: Map<string, System>): void {
+  collectSystems(flow, into);
+  for (const start of starts) if (start.kind === 'message' && start.touch !== undefined) touchSystem(start.touch, into);
+}
+
+function touchSystem(touch: Touch, into: Map<string, System>): void {
+  into.set(systemKey(touch.system), touch.system);
+}
+
+function collectSystems(flow: Flow, into: Map<string, System>): void {
   for (const step of flow) {
     switch (step.kind) {
       case 'task':
       case 'wait':
-        for (const touch of step.touches) into.add(touch.system.display);
+        for (const touch of step.touches) touchSystem(touch, into);
         break;
       case 'scope':
-        for (const touch of step.touches) into.add(touch.system.display);
+        for (const touch of step.touches) touchSystem(touch, into);
         collectSystems(step.flow, into);
         break;
       case 'choice':
@@ -336,7 +349,7 @@ function collectSystems(flow: Flow, into: Set<string>): void {
         for (const arm of step.arms) collectSystems(arm, into);
         break;
       case 'firstEvent':
-        for (const arm of step.arms) for (const touch of arm.wait.touches) into.add(touch.system.display);
+        for (const arm of step.arms) for (const touch of arm.wait.touches) touchSystem(touch, into);
         break;
       case 'end':
         break;

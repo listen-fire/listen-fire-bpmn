@@ -376,10 +376,20 @@ export function \`Upsert Deal\`(name: <text>) {
 `;
 
 const COMMON = `chat = connect \`@lf/slack\` using team_workspace
+gh = connect \`@lf/github\` using my_github
 
 export function Notify(name: <text>) {
   ch = only(chat-[c:Channels WHERE c.Name == "deals"]->)
   if (ch != null) { write ch-[:Messages]-> { Message: "\${name} upserted" } }
+}
+
+export function Mentions(name: <text>) {
+  found = only(gh-[n:Notifications WHERE n.Title == name]->)
+  if (found == null) { fail("no notification \${name}") }
+}
+
+export function \`Deal Intake\`(run: <manual-[:Invocations]->>) {
+  Notify(run.Text)
 }
 `;
 
@@ -498,6 +508,48 @@ listen to manual-[:Invocations]-> fire Go
     expect(notifies.map((process) => process.body.includes('"general"'))).toEqual([true, false]);
     // One pool per system, though root and library each connect Slack.
     expect(reading.participants.filter((name) => name === 'Slack')).toHaveLength(1);
+  });
+
+  it("adds no pool for a library's connection that no drawn step touches", async () => {
+    const root = `import { \`Upsert Deal\` } from "lib/deals"
+
+function Go(run: <manual-[:Invocations]->>) {
+  \`Upsert Deal\`(run.Text)
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+    const { reading } = await renderImporting(root, await withLibraries());
+    expect(reading.participants).toEqual(['Go', 'Upsert Deal', 'Tidy', 'Notify', 'Attio', 'Slack']);
+  });
+
+  it('draws a listen that fires an imported movement with its start, as a local one', async () => {
+    const root = `import { \`Deal Intake\` as intake } from "lib/common"
+
+listen to manual-[:Invocations]-> fire intake
+`;
+    const { xml, reading, warnings } = await renderImporting(root, await withLibraries());
+    expect(warnings).toEqual([]);
+    const processes = processesIn(xml);
+    expect(processes.map((process) => [process.id, process.name])).toEqual([
+      ['Process_lib_common_Deal_Intake', 'Deal Intake'],
+      ['Process_lib_common_Notify', 'Notify'],
+    ]);
+    expect(names(reading, 'bpmn:StartEvent')).toEqual(['Started manually\n→ run', 'Called']);
+    expect(processes[0]?.body).toContain('name="Started manually');
+  });
+
+  it('says which file a listen fires from when that file cannot be read', async () => {
+    const root = `import { \`Deal Intake\` as intake } from "lib/common"
+
+listen to manual-[:Invocations]-> fire intake
+`;
+    for (const drawWith of [undefined, await withLibraries({ 'lib/deals': { source: DEALS } })]) {
+      const { warnings } = await renderImporting(root, drawWith);
+      expect(warnings.filter((warning) => warning.startsWith('listen fires'))).toEqual([
+        expect.stringContaining('`lib/common`'),
+      ]);
+    }
   });
 
   it('draws an opaque call, and says so, when the snapshot lacks the file', async () => {
