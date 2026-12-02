@@ -39,8 +39,9 @@ else report(rendering.diagnostics);
   the same pin, and drawn as its own process, which the call activity calls,
   exactly as a movement of the same file is. Its systems join the diagram's,
   one pool per system, but an imported file adds a system's pool only when a
-  drawn step reads or writes that system. Without the snapshot, or when it lacks the file, the
-  call is drawn with no process, and a warning names the file.
+  drawn step reads or writes that system. Without the snapshot, or when it
+  lacks the file, the call is drawn with no process, and a warning names the
+  file.
 - `vocabulary` names each connected system, keyed by its adapter:
   `{ attio: { name: 'Attio', icon: 'https://…/attio.svg' } }`. Without it,
   the first-party modules' names are used. A system with no words is named
@@ -63,9 +64,16 @@ else report(rendering.diagnostics);
   element's `id` in the XML: its kind, title, result, lines, the statement as
   written, the import path of the file it was written in (`file`, absent for
   the program's own), its one system, and a write's field lines (`sets`, with
-  each line's mode), an extraction's fields (`extracts`) or a decision's conditions
-  (`branches`). A host shows a selected step's fields from it. Synthetic
-  elements ("Done", an arm's box) have none.
+  each line's mode), an extraction's fields (`extracts`) or a decision's
+  conditions (`branches`). A host shows a selected step's fields from it.
+  Synthetic elements ("Done", an arm's box) have none.
+- A step's `uses` lists the values it reads whose own statements are not
+  drawn, such as a list built by a loop that only reshapes records. Each
+  entry has the value's `name` and its assignment as written (`source`).
+  When a read feeds the value, `from` names the reads it was built from,
+  traced back through every value it is made of and named as the read steps
+  name them (`["Evertrace Signals"]`). Tasks, waits, decisions and drawn
+  loops each carry `uses` when they read such a value.
 - A program whose check has an error gets `{ ok: false, diagnostics }`, and
   no diagram.
 
@@ -136,8 +144,9 @@ styleDiagram(viewer);
 
 One pool per function a listen fires, and one per function those call.
 Below them, one pool per connected system, with message flows from every
-step that reads or writes it. A connected system that no step uses still
-gets a pool, marked unused.
+step that reads or writes it. A system the program's own file connects
+gets a pool even when no step uses it, marked unused. A file it imports adds
+only the systems its drawn steps use.
 
 | listen-fire | BPMN |
 | --- | --- |
