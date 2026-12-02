@@ -38,7 +38,8 @@ else report(rendering.diagnostics);
   imported from another file is read from its saved `files`, checked under
   the same pin, and drawn as its own process, which the call activity calls,
   exactly as a movement of the same file is. Its systems join the diagram's,
-  one pool per system. Without the snapshot, or when it lacks the file, the
+  one pool per system, but an imported file adds a system's pool only when a
+  drawn step reads or writes that system. Without the snapshot, or when it lacks the file, the
   call is drawn with no process, and a warning names the file.
 - `vocabulary` names each connected system, keyed by its adapter:
   `{ attio: { name: 'Attio', icon: 'https://…/attio.svg' } }`. Without it,
