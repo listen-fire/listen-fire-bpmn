@@ -866,7 +866,10 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
     if (reshapesOnly(scope.flow)) return folded();
     // A box around one call says nothing the call does not.
     const sole = soleStep(scope.flow);
-    if (sole?.kind === 'task' && sole.task === 'call') return [...before, sole];
+    if (sole?.kind === 'task' && sole.task === 'call') {
+      const step = { ...sole, ...(sole.result === undefined ? result : {}) };
+      return [...before, ...carryingUses([step], uses)];
+    }
     return [...before, { ...scope, ...usesMember(uses) }];
   }
   if (callee?.kind === 'plugin') {
@@ -1129,12 +1132,12 @@ function lowerOnce(flow: Flow, failure: Failure, map: { binding: string | undefi
   const alone = sole === undefined ? undefined : standalone(sole, guard?.suffix ?? '', binding);
   if (alone !== undefined) {
     produced(binding, [alone], ctx);
-    return [alone];
+    return carryingUses([alone], map.uses);
   }
   const body = beforeClosingEnd(flow);
   if (guard === undefined && !containsReturn(body)) {
     produced(binding, body, ctx);
-    return body;
+    return carryingUses(body, map.uses);
   }
   return [
     {
@@ -1148,6 +1151,55 @@ function lowerOnce(flow: Flow, failure: Failure, map: { binding: string | undefi
       ...usesMember(map.uses),
     },
   ];
+}
+
+/** Steps drawn in place of the box around them, with the values the box
+ *  used: the box's parameter is never a folded value itself, so only the box
+ *  could say where its argument came from. The first step that lists values
+ *  takes those it does not already list, with their `where` lines. */
+function carryingUses(flow: Flow, uses: Use[]): Flow {
+  const carrier = flow.findIndex(listsUses);
+  const step = flow[carrier];
+  if (step === undefined || uses.length === 0) return flow;
+  const carried = [...flow];
+  carried[carrier] = withUses(step, uses);
+  return carried;
+}
+
+function listsUses(step: Step): boolean {
+  switch (step.kind) {
+    case 'task':
+    case 'wait':
+    case 'scope':
+    case 'choice':
+      return true;
+    case 'end':
+    case 'all':
+    case 'firstEvent':
+      return false;
+    default:
+      return unreachable(step);
+  }
+}
+
+function withUses(step: Step, uses: Use[]): Step {
+  switch (step.kind) {
+    case 'task':
+    case 'wait':
+    case 'scope':
+    case 'choice': {
+      const own = step.uses ?? [];
+      const added = uses.filter((use) => !own.some((listed) => listed.name === use.name));
+      if (added.length === 0) return step;
+      return { ...step, doc: [...step.doc, ...whereLines(added)], uses: [...own, ...added] };
+    }
+    case 'end':
+    case 'all':
+    case 'firstEvent':
+      return step;
+    default:
+      return unreachable(step);
+  }
 }
 
 /** A one-item map's one step, drawn in the map's place; its facts stay its

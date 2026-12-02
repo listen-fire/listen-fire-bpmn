@@ -731,6 +731,26 @@ function Go(run: <manual-[:Invocations]->>) {
 listen to manual-[:Invocations]-> fire Go
 `;
 
+/** A deal folded from an Attio read, handed to \`body\`, which posts through \`Log\`. */
+const dealing = (body: string) => `crm = connect \`@lf/attio\` using acme_main
+chat = connect \`@lf/slack\` using team_workspace
+
+function Log(text: <text>) {
+  ch = only(chat-[c:Channels WHERE c.Name == "deals"]->)
+  if (ch == null) { fail("no #deals channel") }
+  write ch-[:Messages]-> { Message: text }
+}
+
+function Go(run: <manual-[:Invocations]->>) {
+  companies = filter(crm-[c:Companies]->, (c) => c.Name != "")
+  deal = only(companies)
+  if (deal == null) { fail("no deal") }
+  ${body}
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+
 describe('calls that only shape data, and one-item maps', () => {
   it('draws Upsert Deal\'s skip path as the decision, the guarded post, and the return', async () => {
     const { reading, steps, xml, warnings } = await renderImporting(SKIP_LOG, undefined);
@@ -808,6 +828,26 @@ listen to manual-[:Invocations]-> fire Go
     );
     expect(names(two.reading, 'bpmn:SubProcess')).toEqual(['Failure ignored']);
     expect(/<bpmn:subProcess[^>]*>[\s\S]*?<\/bpmn:subProcess>/.exec(two.xml)?.[0]).not.toContain('LoopCharacteristics');
+  });
+
+  describe('a step drawn in place of its box keeps where the box\'s values came from', () => {
+    const deal = { name: 'deal', source: 'deal = only(companies)', from: ['Attio Companies'] };
+
+    it.each([
+      ['a closure around one call', 'post = (t: <text>) => { Log(t) }\n  post(deal.Name)', 'Log'],
+      ['a one-item map drawn as its one step', "map([deal.Name], (t) => { Log(t) }, { onError: 'warn' })", 'Log (failure only warns)'],
+    ])('%s', async (_, body, title) => {
+      const { steps, reading, warnings } = await renderImporting(dealing(body), undefined);
+      expect(warnings).toEqual([]);
+      expect(names(reading, 'bpmn:SubProcess')).toEqual([]);
+      expect(steps.find((step) => step.title === title)?.uses).toEqual([deal]);
+      expect(reading.nodes.find((n) => n.name === title)?.documentation).toContain('where deal = only(companies)');
+    });
+
+    it('a one-item map drawn inline, on its first step', async () => {
+      const { steps } = await renderImporting(dealing('map([deal.Name], (t) => {\n    Log(t)\n    Log("again \\${t}")\n  })'), undefined);
+      expect(steps.filter((step) => step.title === 'Log').map((step) => step.uses)).toEqual([[deal], undefined]);
+    });
   });
 
   it('still draws a map over a two-item literal list as a loop', async () => {
