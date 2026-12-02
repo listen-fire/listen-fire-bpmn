@@ -798,6 +798,18 @@ listen to manual-[:Invocations]-> fire Go
     expect(callsIn(xml)).toEqual([]);
   });
 
+  it("draws a one-item map with onError: 'ignore' as 'warn' is drawn, saying the failure is ignored", async () => {
+    const one = await renderImporting(posting('map([run.Text], (t) => { write ch-[:Messages]-> { Message: t } }, { onError: \'ignore\' })'), undefined);
+    expect(names(one.reading, 'bpmn:SubProcess')).toEqual([]);
+    expect(names(one.reading, 'bpmn:ServiceTask')).toContain('Write Slack Messages (failure ignored)');
+    const two = await renderImporting(
+      posting('map([run.Text], (t) => {\n    write ch-[:Messages]-> { Message: t }\n    write ch-[:Messages]-> { Message: "again \\${t}" }\n  }, { onError: \'ignore\' })'),
+      undefined,
+    );
+    expect(names(two.reading, 'bpmn:SubProcess')).toEqual(['Failure ignored']);
+    expect(/<bpmn:subProcess[^>]*>[\s\S]*?<\/bpmn:subProcess>/.exec(two.xml)?.[0]).not.toContain('LoopCharacteristics');
+  });
+
   it('still draws a map over a two-item literal list as a loop', async () => {
     const { reading, xml } = await renderImporting(posting('map([run.Text, "x"], (t) => { write ch-[:Messages]-> { Message: t } }, { onError: \'warn\' })'), undefined);
     expect(names(reading, 'bpmn:SubProcess')).toEqual(['For each [run.Text, "x"] (failures skipped)']);

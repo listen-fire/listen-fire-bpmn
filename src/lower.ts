@@ -1081,52 +1081,67 @@ function isOneItemList(slot: ExprSlot, ctx: Context): boolean {
   return tree.kind === 'list' && tree.elements.length === 1 && tree.elements[0]?.kind !== 'spread';
 }
 
-/** What a failure inside a one-item map does, where the diagram can say it
- *  without a loop. `ignore` has no drawing of its own, so that map keeps its
- *  loop. */
-function failureOf(settings: CollectionSettings): 'warns' | 'fails' | undefined {
+/** What a failure inside a one-item map does: `error`, the default, fails
+ *  the run as any step's failure would. */
+type Failure = 'fails' | 'warns' | 'ignored';
+
+/** A setting the diagram cannot name keeps the map's loop. */
+function failureOf(settings: CollectionSettings): Failure | undefined {
   switch (settings.onError) {
     case undefined:
     case 'error':
       return 'fails';
     case 'warn':
       return 'warns';
+    case 'ignore':
+      return 'ignored';
     default:
       return undefined;
   }
 }
 
+/** How a one-item map that does not fail the run is named: the suffix on its
+ *  one step, or the name and note of its box. */
+function guardOf(failure: Failure): { suffix: string; box: string; note: string } | undefined {
+  switch (failure) {
+    case 'fails':
+      return undefined;
+    case 'warns':
+      return { suffix: ' (failure only warns)', box: 'Failure only warns', note: 'onError: "warn": a failure is reported and the run carries on.' };
+    case 'ignored':
+      return { suffix: ' (failure ignored)', box: 'Failure ignored', note: 'onError: "ignore": a failure is dropped and the run carries on.' };
+    default:
+      return unreachable(failure);
+  }
+}
+
 /** A map over a one-item list: authors write `map([x], (y) => { … }, {
- *  onError: 'warn' })` to mean "do this, and if it fails, only warn", so it
+ *  onError: 'warn' })` to mean "do this once, and do not fail on it", so it
  *  is drawn without a loop. One step stands alone, named for its guard.
- *  Several sit in a box that does not repeat when a failure only warns, the
- *  box being where the warning stops; when a failure fails the run they run
- *  inline, as they would outside a map, unless a `return` inside them would
- *  then end the caller. */
-function lowerOnce(flow: Flow, failure: 'warns' | 'fails', map: { binding: string | undefined; span: Span; uses: Use[] }, ctx: Context): Step[] {
+ *  Several sit in a box that does not repeat when a failure does not fail
+ *  the run, the box being where the failure stops; when it does fail the run
+ *  they run inline, as they would outside a map, unless a `return` inside
+ *  them would then end the caller. */
+function lowerOnce(flow: Flow, failure: Failure, map: { binding: string | undefined; span: Span; uses: Use[] }, ctx: Context): Step[] {
   const { binding } = map;
+  const guard = guardOf(failure);
   const sole = soleStep(flow);
-  const alone = sole === undefined ? undefined : standalone(sole, failure, binding);
+  const alone = sole === undefined ? undefined : standalone(sole, guard?.suffix ?? '', binding);
   if (alone !== undefined) {
     produced(binding, [alone], ctx);
     return [alone];
   }
   const body = beforeClosingEnd(flow);
-  if (failure === 'fails' && !containsReturn(body)) {
+  if (guard === undefined && !containsReturn(body)) {
     produced(binding, body, ctx);
     return body;
   }
-  const warns = failure === 'warns';
   return [
     {
       kind: 'scope',
-      name: warns ? 'Failure only warns' : 'Run once',
+      name: guard?.box ?? 'Run once',
       ...(binding === undefined ? {} : { result: binding }),
-      doc: [
-        ...(warns ? ['onError: "warn": a failure is reported and the run carries on.'] : []),
-        sourceOf(ctx.index, map.span),
-        ...whereLines(map.uses),
-      ],
+      doc: [...(guard === undefined ? [] : [guard.note]), sourceOf(ctx.index, map.span), ...whereLines(map.uses)],
       touches: [],
       flow: closed(flow, 'Done'),
       at: origin(ctx.index, map.span),
@@ -1138,14 +1153,14 @@ function lowerOnce(flow: Flow, failure: 'warns' | 'fails', map: { binding: strin
 /** A one-item map's one step, drawn in the map's place; its facts stay its
  *  own statement's. An end alone would end the caller, and a branch has no
  *  name to carry the guard, so those are drawn as a body of several steps. */
-function standalone(step: Step, failure: 'warns' | 'fails', binding: string | undefined): Step | undefined {
+function standalone(step: Step, suffix: string, binding: string | undefined): Step | undefined {
   switch (step.kind) {
     case 'task':
     case 'wait':
     case 'scope':
       return {
         ...step,
-        name: failure === 'warns' ? `${step.name} (failure only warns)` : step.name,
+        name: `${step.name}${suffix}`,
         ...(step.result === undefined && binding !== undefined ? { result: binding } : {}),
       };
     case 'end':
