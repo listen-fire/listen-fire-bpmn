@@ -478,6 +478,10 @@ export function Mentions(name: <text>) {
 export function \`Deal Intake\`(run: <manual-[:Invocations]->>) {
   Notify(run.Text)
 }
+
+export function Shout(name: <text>) {
+  return "\${name}!"
+}
 `;
 
 const LIBRARIES = { 'lib/deals': { source: DEALS }, 'lib/common': { source: COMMON } };
@@ -675,5 +679,136 @@ listen to manual-[:Invocations]-> fire Go
       expect(warnings[0]).toContain('lib/deals');
       expect(reading.orphans).toEqual([]);
     }
+  });
+});
+
+// Upsert Deal's skip path: a helper that only builds a record, and a one-item
+// map that means "post it, and if that fails, only warn".
+const SKIP_LOG = `chat = connect \`@lf/slack\` using team_workspace
+
+function \`Post Change Log\`(text: <text>) {
+  ch = only(chat-[c:Channels WHERE c.Name == "changes"]->)
+  if (ch == null) { fail("no #changes channel") }
+  write ch-[:Messages]-> { Message: text }
+}
+
+function \`Upsert Deal\`(run: <manual-[:Invocations]->>) {
+  name = run.Text
+  skip = "skipped"
+  by_name = [count(name)]
+  org_log = () => {
+    was_name = "was \${name}"
+    lines = filter([was_name, name], (l: <text>) => l != "")
+    return node { lines: lines, kept: [was_name], link: "https://example.com/deals", verb: "skipped", tag: "[deals] " }
+  }
+  skip_log = (why: <text>) => {
+    map([why], (w: <text>) => {
+      o = org_log()
+      lines = List.compact(o.lines, o.kept)
+      body = count(lines) == 0 ? "" : "\\n\${Text.join(lines, "\\n")}"
+      \`Post Change Log\`("\${o.tag}*Upsert Deal* · \${w} · \${body}")
+    }, { onError: 'warn' })
+  }
+  if (List.sum(by_name) > 0) {
+    skip_log("in Master Deals List within 240d (by name)")
+    return skip
+  }
+  \`Post Change Log\`("upserted \${name}")
+}
+
+listen to manual-[:Invocations]-> fire \`Upsert Deal\`
+`;
+
+/** A program whose one function runs \`body\`, with a Slack channel \`ch\` in hand. */
+const posting = (body: string) => `chat = connect \`@lf/slack\` using team_workspace
+
+function Go(run: <manual-[:Invocations]->>) {
+  ch = only(chat-[c:Channels WHERE c.Name == "general"]->)
+  if (ch == null) { fail("no #general channel") }
+  ${body}
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+
+describe('calls that only shape data, and one-item maps', () => {
+  it('draws Upsert Deal\'s skip path as the decision, the guarded post, and the return', async () => {
+    const { reading, steps, xml, warnings } = await renderImporting(SKIP_LOG, undefined);
+    expect(warnings).toEqual([]);
+    expect(reading.orphans).toEqual([]);
+    expect(reading.overlaps).toEqual([]);
+    expect(reading.labelClashes).toEqual([]);
+    const subprocesses = names(reading, 'bpmn:SubProcess');
+    expect(subprocesses.filter((name) => /org_log|skip_log|For each/.test(name))).toEqual([]);
+    expect(processesIn(xml).map((process) => process.name)).toEqual(['Upsert Deal', 'Post Change Log']);
+    const upsert = processesIn(xml).find((process) => process.name === 'Upsert Deal');
+    expect(callsIn(upsert?.body ?? '').map((call) => call.name)).toEqual(['Post Change Log (failure only warns)', 'Post Change Log']);
+    const guarded = steps.find((step) => step.title === 'Post Change Log (failure only warns)');
+    expect(guarded?.source).toMatch(/^`Post Change Log`\("/);
+    expect(guarded?.uses?.map((use) => use.name)).toContain('o');
+    expect(guarded?.uses?.find((use) => use.name === 'o')).toMatchObject({ source: 'o = org_log()' });
+    // decision → guarded post → Return skip, along the decision's own arm.
+    const id = (name: string) => reading.nodes.find((n) => n.name === name)?.id;
+    const flows = [...xml.matchAll(/<bpmn:sequenceFlow id="[^"]+"(?: name="[^"]*")? sourceRef="([^"]+)" targetRef="([^"]+)"/g)].map(([, from, to]) => ({ from, to }));
+    const gateway = reading.nodes.find((n) => n.type === 'bpmn:ExclusiveGateway')?.id;
+    expect(flows).toContainEqual({ from: gateway, to: id('Post Change Log (failure only warns)') });
+    expect(flows).toContainEqual({ from: id('Post Change Log (failure only warns)'), to: id('Return skip') });
+  });
+
+  it('draws no call of a same-file or imported function that only reshapes, and no process for it', async () => {
+    const root = `import { Shout } from "lib/common"
+chat = connect \`@lf/slack\` using team_workspace
+
+function Label(name: <text>) {
+  return "[deal] \${name}"
+}
+
+function Go(run: <manual-[:Invocations]->>) {
+  label = Label(run.Text)
+  loud = Shout(label)
+  ch = only(chat-[c:Channels WHERE c.Name == "general"]->)
+  if (ch == null) { fail("no #general channel") }
+  write ch-[:Messages]-> { Message: loud }
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+    const { xml, steps, warnings, reading } = await renderImporting(root, await withLibraries());
+    expect(warnings).toEqual([]);
+    expect(reading.orphans).toEqual([]);
+    expect(callsIn(xml)).toEqual([]);
+    expect(processesIn(xml).map((process) => process.name)).toEqual(['Go']);
+    expect(steps.find((step) => step.kind === 'write')?.uses).toEqual([{ name: 'loud', source: 'loud = Shout(label)' }]);
+  });
+
+  it('draws the step of a one-item map without onError alone, with no suffix', async () => {
+    const { reading } = await renderImporting(posting('map([run.Text], (t) => { write ch-[:Messages]-> { Message: t } })'), undefined);
+    expect(names(reading, 'bpmn:SubProcess')).toEqual([]);
+    expect(names(reading, 'bpmn:ServiceTask')).toContain('Write Slack Messages');
+  });
+
+  it('draws a one-item map with a two-step body as a box that does not repeat', async () => {
+    const { reading, xml } = await renderImporting(
+      posting('map([run.Text], (t) => {\n    write ch-[:Messages]-> { Message: t }\n    write ch-[:Messages]-> { Message: "again \\${t}" }\n  }, { onError: \'warn\' })'),
+      undefined,
+    );
+    expect(names(reading, 'bpmn:SubProcess')).toEqual(['Failure only warns']);
+    const box = /<bpmn:subProcess[^>]*>[\s\S]*?<\/bpmn:subProcess>/.exec(xml)?.[0] ?? '';
+    expect(box).not.toContain('LoopCharacteristics');
+    expect(callsIn(xml)).toEqual([]);
+  });
+
+  it('still draws a map over a two-item literal list as a loop', async () => {
+    const { reading, xml } = await renderImporting(posting('map([run.Text, "x"], (t) => { write ch-[:Messages]-> { Message: t } }, { onError: \'warn\' })'), undefined);
+    expect(names(reading, 'bpmn:SubProcess')).toEqual(['For each [run.Text, "x"] (failures skipped)']);
+    expect(xml).toContain('LoopCharacteristics');
+  });
+
+  it('still draws the box of a closure that writes', async () => {
+    const { reading } = await renderImporting(
+      posting('post = (t: <text>) => {\n    write ch-[:Messages]-> { Message: t }\n    write ch-[:Messages]-> { Message: "again \\${t}" }\n  }\n  post(run.Text)'),
+      undefined,
+    );
+    expect(names(reading, 'bpmn:SubProcess')).toEqual(['post']);
   });
 });

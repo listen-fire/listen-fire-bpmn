@@ -239,6 +239,19 @@ function stepReshapesOnly(step: Step): boolean {
   }
 }
 
+/** `flow` without its final `return` (or the synthetic "Done"), which only
+ *  finishes it. */
+export function beforeClosingEnd(flow: Flow): Flow {
+  const last = flow.at(-1);
+  return last?.kind === 'end' && last.end === 'none' ? flow.slice(0, -1) : flow;
+}
+
+/** The one step `flow` draws before it finishes, when it draws one. */
+export function soleStep(flow: Flow): Step | undefined {
+  const body = beforeClosingEnd(flow);
+  return body.length === 1 ? body[0] : undefined;
+}
+
 /** A step's name as drawn: its result on a line of its own. */
 export function withResult(name: string, result: string | undefined): string {
   return result === undefined ? name : `${name}\n→ ${result}`;

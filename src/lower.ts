@@ -30,6 +30,7 @@ import {
   type LanguageVersion,
   type LinkExpression,
   type ListenDeclaration,
+  type MExpr,
   type MatchExpression,
   type MovementDeclaration,
   type PathRoot,
@@ -48,8 +49,10 @@ import { AnalysisIndex, aliasesOf, edgesOf, type Read } from './analysis.js';
 import { describeDuration, isoDuration } from './durations.js';
 import { emptyFacts, factsOfSlot, mergeFacts, type ExpressionFacts } from './expressions.js';
 import {
+  beforeClosingEnd,
   flowEnds,
   reshapesOnly,
+  soleStep,
   systemKey,
   unreachable,
   type Diagram,
@@ -111,6 +114,11 @@ interface Drawing {
   processIds: Map<string, string>;
   /** Functions reached by a call, still to be drawn. */
   calledQueue: Array<{ file: ProgramIndex; name: string }>;
+  /** Each function's body as drawn, by `processKey`, lowered once: a call
+   *  asks whether it only reshapes data before its process is drawn, and its
+   *  warnings and the calls it queues must not repeat. `lowering` while its
+   *  own body is being lowered, so a call of itself is work. */
+  bodies: Map<string, Flow | 'lowering'>;
   warnings: string[];
   /** Each imported file read so far, by path, or why it cannot be drawn, so
    *  it is tried, and warned about, once. */
@@ -145,7 +153,7 @@ export interface LowerInput {
 }
 
 export function lowerProgram(input: LowerInput): Diagram {
-  const drawing: Drawing = { processIds: new Map(), calledQueue: [], warnings: [], files: new Map(), input };
+  const drawing: Drawing = { processIds: new Map(), calledQueue: [], bodies: new Map(), warnings: [], files: new Map(), input };
   const index = indexFile({ program: input.program, source: input.source, analysis: input.analysis }, drawing);
   const processes: ProcessFlow[] = [];
   // By `processKey`: a listen may fire a movement of an imported file.
@@ -170,14 +178,16 @@ export function lowerProgram(input: LowerInput): Diagram {
   for (let next = drawing.calledQueue.shift(); next !== undefined; next = drawing.calledQueue.shift()) {
     const fn = next.file.functions.get(next.name);
     const key = processKey(next.file.path, next.name);
-    if (fn === undefined || drawn.has(key)) continue;
+    // A function only ever called to reshape data gets no process.
+    if (fn === undefined || drawn.has(key) || onlyReshapes(next)) continue;
     drawn.add(key);
     const start: Start = { kind: 'none', name: 'Called', doc: ['Started by a call from another function.'] };
     processes.push(lowerFunction(fn, [start], next.file, next.file.path ?? input.fileName));
   }
-  // An imported file's other movements are its own program's to draw.
+  // An imported file's other movements are its own program's to draw. A
+  // function only called to reshape data was reached, and rightly not drawn.
   for (const name of index.functions.keys()) {
-    if (!drawn.has(processKey(undefined, name))) index.warnings.push(`function \`${name}\` is neither fired by a listen nor called; not drawn`);
+    if (!drawing.bodies.has(processKey(undefined, name))) index.warnings.push(`function \`${name}\` is neither fired by a listen nor called; not drawn`);
   }
   const touched = new Map<string, System>();
   for (const process of processes) systemsTouched(process.flow, process.starts, touched);
@@ -325,8 +335,9 @@ function scheduleOf(step: StoryWalk['steps'][number] | undefined): { cycle?: str
 }
 
 function lowerFunction(fn: MovementDeclaration, starts: Start[], index: ProgramIndex, fileName: string | undefined): ProcessFlow {
-  const ctx: Context = { index, scope: new Map(index.fileScope), returns: 'none' };
-  const flow = closed(lowerBody(fn.body, ctx), 'Done');
+  const body = bodyOf({ file: index, fn });
+  if (body === 'lowering') throw new Error(`function \`${fn.name}\` is drawn while its own body is being lowered`);
+  const flow = closed(body, 'Done');
   const touched = new Map<string, System>();
   systemsTouched(flow, starts, touched);
   const doc = [
@@ -335,6 +346,17 @@ function lowerFunction(fn: MovementDeclaration, starts: Start[], index: ProgramI
     'Queries are carried as text, types are dropped, and expressions are folded into the steps that use them; the program is the authority.',
   ];
   return { id: index.drawing.processIds.get(processKey(index.path, fn.name)) ?? `Process_${slug(fn.name)}`, name: fn.name, doc, starts, flow };
+}
+
+function bodyOf(callee: { file: ProgramIndex; fn: MovementDeclaration }): Flow | 'lowering' {
+  const { file, fn } = callee;
+  const key = processKey(file.path, fn.name);
+  const known = file.drawing.bodies.get(key);
+  if (known !== undefined) return known;
+  file.drawing.bodies.set(key, 'lowering');
+  const flow = lowerBody(fn.body, { index: file, scope: new Map(file.fileScope), returns: 'none' });
+  file.drawing.bodies.set(key, flow);
+  return flow;
 }
 
 /** The systems a process's starts and steps read or write, by `systemKey`. */
@@ -823,14 +845,30 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
     }
   }
   const before = [...effectsOf(slots, ctx, {}), ...argSteps];
+  const argNames = factsOfSlots(slots, ctx).names;
+  // A callee that only reshapes data adds nothing a process reader maps: its
+  // result folds into the steps that read it, as an expression's does.
+  const folded = (): Step[] => {
+    fold(binding, ctx, { span, from: [...new Set([...readLabels(before), ...originsOf(argNames, ctx)])] });
+    return before;
+  };
   const at = origin(ctx.index, span);
-  const uses = usesOf(factsOfSlots(slots, ctx).names, ctx);
+  const uses = usesOf(argNames, ctx);
   const doc = [at.source, ...whereLines(uses)];
   const result = binding === undefined ? {} : { result: binding };
   if (declared !== undefined) {
-    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...calling(declared, ctx), ...usesMember(uses) }];
+    const calls = calling(declared, ctx);
+    if (onlyReshapes(declared)) return folded();
+    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...calls, ...usesMember(uses) }];
   }
-  if (local !== undefined) return [...before, { ...closureScope(call.callee, local, doc, at, ctx), ...usesMember(uses) }];
+  if (local !== undefined) {
+    const scope = closureScope(call.callee, local, doc, at, ctx);
+    if (reshapesOnly(scope.flow)) return folded();
+    // A box around one call says nothing the call does not.
+    const sole = soleStep(scope.flow);
+    if (sole?.kind === 'task' && sole.task === 'call') return [...before, sole];
+    return [...before, { ...scope, ...usesMember(uses) }];
+  }
   if (callee?.kind === 'plugin') {
     return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [], at, ...usesMember(uses) }];
   }
@@ -849,7 +887,19 @@ function functionNamed(name: string, index: ProgramIndex): { file: ProgramIndex;
   return 'why' in file || !file.functions.has(imported.name) ? undefined : { file, name: imported.name };
 }
 
-/** A call activity's link to the callee's process, which is queued to be drawn. */
+/** Whether calling `callee` only reshapes data. A function reached by its own
+ *  call, directly or in turn, is still being lowered: nothing yet says it only
+ *  reshapes, so that call is drawn. */
+function onlyReshapes(callee: { file: ProgramIndex; name: string }): boolean {
+  const fn = callee.file.functions.get(callee.name);
+  if (fn === undefined) return false;
+  const body = bodyOf({ file: callee.file, fn });
+  return body !== 'lowering' && reshapesOnly(body);
+}
+
+/** A call activity's link to the callee's process, which is queued to be
+ *  drawn. Queued before its body is lowered, so processes are drawn in the
+ *  order they are first called, ahead of the functions they call in turn. */
 function calling(callee: { file: ProgramIndex; name: string }, ctx: Context): { calls?: string } {
   ctx.index.drawing.calledQueue.push(callee);
   const calls = ctx.index.drawing.processIds.get(processKey(callee.file.path, callee.name));
@@ -986,6 +1036,10 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
     return before;
   }
   const uses = usesOf(sourceNames, ctx);
+  const failure = failureOf(settings);
+  if (collection.op === 'map' && failure !== undefined && isOneItemList(collection.source, ctx)) {
+    return [...before, ...lowerOnce(flow, failure, { binding, span, uses }, ctx)];
+  }
   const verb = collection.op === 'map' ? 'For each' : `${capitalise(collection.op)} each`;
   const notes: string[] = [];
   if (settings.concurrency !== undefined && settings.concurrency > 1) notes.push(`up to ${settings.concurrency} at once`);
@@ -1013,6 +1067,95 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
       ...usesMember(uses),
     },
   ];
+}
+
+/** `[x]`: a list written with one member, not spread from another list. */
+function isOneItemList(slot: ExprSlot, ctx: Context): boolean {
+  let tree: MExpr;
+  try {
+    tree = treeOfSlot(slot, ctx.index.languageVersion);
+  } catch {
+    // The source's facts have already said it cannot be read.
+    return false;
+  }
+  return tree.kind === 'list' && tree.elements.length === 1 && tree.elements[0]?.kind !== 'spread';
+}
+
+/** What a failure inside a one-item map does, where the diagram can say it
+ *  without a loop. `ignore` has no drawing of its own, so that map keeps its
+ *  loop. */
+function failureOf(settings: CollectionSettings): 'warns' | 'fails' | undefined {
+  switch (settings.onError) {
+    case undefined:
+    case 'error':
+      return 'fails';
+    case 'warn':
+      return 'warns';
+    default:
+      return undefined;
+  }
+}
+
+/** A map over a one-item list: authors write `map([x], (y) => { … }, {
+ *  onError: 'warn' })` to mean "do this, and if it fails, only warn", so it
+ *  is drawn without a loop. One step stands alone, named for its guard.
+ *  Several sit in a box that does not repeat when a failure only warns, the
+ *  box being where the warning stops; when a failure fails the run they run
+ *  inline, as they would outside a map, unless a `return` inside them would
+ *  then end the caller. */
+function lowerOnce(flow: Flow, failure: 'warns' | 'fails', map: { binding: string | undefined; span: Span; uses: Use[] }, ctx: Context): Step[] {
+  const { binding } = map;
+  const sole = soleStep(flow);
+  const alone = sole === undefined ? undefined : standalone(sole, failure, binding);
+  if (alone !== undefined) {
+    produced(binding, [alone], ctx);
+    return [alone];
+  }
+  const body = beforeClosingEnd(flow);
+  if (failure === 'fails' && !containsReturn(body)) {
+    produced(binding, body, ctx);
+    return body;
+  }
+  const warns = failure === 'warns';
+  return [
+    {
+      kind: 'scope',
+      name: warns ? 'Failure only warns' : 'Run once',
+      ...(binding === undefined ? {} : { result: binding }),
+      doc: [
+        ...(warns ? ['onError: "warn": a failure is reported and the run carries on.'] : []),
+        sourceOf(ctx.index, map.span),
+        ...whereLines(map.uses),
+      ],
+      touches: [],
+      flow: closed(flow, 'Done'),
+      at: origin(ctx.index, map.span),
+      ...usesMember(map.uses),
+    },
+  ];
+}
+
+/** A one-item map's one step, drawn in the map's place; its facts stay its
+ *  own statement's. An end alone would end the caller, and a branch has no
+ *  name to carry the guard, so those are drawn as a body of several steps. */
+function standalone(step: Step, failure: 'warns' | 'fails', binding: string | undefined): Step | undefined {
+  switch (step.kind) {
+    case 'task':
+    case 'wait':
+    case 'scope':
+      return {
+        ...step,
+        name: failure === 'warns' ? `${step.name} (failure only warns)` : step.name,
+        ...(step.result === undefined && binding !== undefined ? { result: binding } : {}),
+      };
+    case 'end':
+    case 'choice':
+    case 'all':
+    case 'firstEvent':
+      return undefined;
+    default:
+      return unreachable(step);
+  }
 }
 
 /** The settings record's `concurrency` and `onError`, where written as
@@ -1184,8 +1327,10 @@ function lowerArmRef(name: string, span: Span, ctx: Context): Flow {
   if (closure !== undefined) return lowerBody(closure.body, { ...ctx, scope: new Map(ctx.scope) });
   const declared = functionNamed(name, ctx.index);
   if (declared !== undefined) {
+    const calls = calling(declared, ctx);
+    if (onlyReshapes(declared)) return [];
     const at = origin(ctx.index, span);
-    return [{ kind: 'task', task: 'call', look: 'plain', name, doc: [at.source], touches: [], at, ...calling(declared, ctx) }];
+    return [{ kind: 'task', task: 'call', look: 'plain', name, doc: [at.source], touches: [], at, ...calls }];
   }
   return [unmapped(`function value \`${name}\``, span, ctx)];
 }
