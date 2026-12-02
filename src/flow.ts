@@ -64,6 +64,10 @@ export interface Use {
   name: string;
   /** The folded assignment as the program writes it. */
   source: string;
+  /** The reads the value was built from, traced back through the folded
+   *  values it is made of, named as read steps name what they read
+   *  ("Evertrace Signals"). Absent when no read feeds it. */
+  from?: string[];
 }
 
 export interface TaskStep {
@@ -129,6 +133,7 @@ export interface ChoiceStep {
   otherwise?: Flow;
   doc: string[];
   at?: Origin;
+  uses?: Use[];
 }
 
 /** `all(f, g)`: a parallel split and join. */

@@ -688,6 +688,7 @@ class Writer {
         at: step.at,
         touches: [],
         branches: step.arms.map((arm) => arm.condition),
+        ...(step.uses === undefined ? {} : { uses: step.uses }),
       }),
       rows,
       merge: this.gateway('bpmn:ExclusiveGateway', 'decision'),

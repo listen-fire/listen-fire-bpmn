@@ -32,6 +32,7 @@ import {
   type ListenDeclaration,
   type MatchExpression,
   type MovementDeclaration,
+  type PathRoot,
   type Program,
   type RValue,
   type Span,
@@ -70,11 +71,15 @@ import {
 import { conditionLabel, joinWords, oneLine, shorten, templateLabel } from './labels.js';
 import type { Vocabulary } from './vocabulary.js';
 
-/** What the diagram keeps about a name the analysis does not draw: a closure
- *  bound to it, or the assignment folded into the steps that read it. */
+/** What the diagram keeps about a name: a closure bound to it, the
+ *  assignment folded into the steps that read it, and the reads its value
+ *  came from. */
 interface Binding {
   closure?: ClosureExpression;
   folded?: string;
+  /** A read step's labels ("GitHub Notifications") when one produced the
+   *  value; for a folded value, those of the names it is made of. */
+  from?: string[];
 }
 
 /** One file of the program: the root, or a file it imports. */
@@ -460,7 +465,7 @@ function lowerValue(value: RValue, binding: string | undefined, span: Span, ctx:
       return [];
     case 'members':
     case 'node':
-      fold(binding, span, ctx);
+      fold(binding, ctx, { span, from: [] });
       return [];
     case 'inlineBlock':
       return [unmapped('inline block (a retired form)', span, ctx)];
@@ -477,13 +482,39 @@ function lowerValue(value: RValue, binding: string | undefined, span: Span, ctx:
 
 function lowerExpression(slot: ExprSlot, binding: string | undefined, span: Span, ctx: Context): Step[] {
   const steps = effectsOf([slot], ctx, { at: origin(ctx.index, span), result: binding });
-  if (steps.length === 0) fold(binding, span, ctx);
+  if (steps.length === 0) fold(binding, ctx, { span, from: originsOf(factsOfSlots([slot], ctx).names, ctx) });
+  else produced(binding, steps, ctx);
   return steps;
 }
 
-function fold(binding: string | undefined, span: Span, ctx: Context): void {
-  if (binding !== undefined) ctx.scope.set(binding, { folded: sourceOf(ctx.index, span) });
+function fold(binding: string | undefined, ctx: Context, value: { span: Span; from: string[] }): void {
+  if (binding !== undefined) ctx.scope.set(binding, { folded: sourceOf(ctx.index, value.span), ...fromMember(value.from) });
 }
+
+/** `binding` is the result of `steps`: its value came from what they read. */
+function produced(binding: string | undefined, steps: Step[], ctx: Context): void {
+  const from = readLabels(steps);
+  if (binding !== undefined && from.length > 0) ctx.scope.set(binding, { from });
+}
+
+/** What read steps read, as each names it: "GitHub Notifications". */
+function readLabels(steps: Step[]): string[] {
+  const labels = new Set<string>();
+  for (const step of steps) {
+    if (step.kind !== 'task' || step.look !== 'read') continue;
+    for (const touch of step.touches) if (touch.direction === 'read') labels.add(`${touch.system.display} ${touch.what}`);
+  }
+  return [...labels];
+}
+
+/** The reads the values bound to `names` came from, in the order named. */
+function originsOf(names: Iterable<string>, ctx: Context): string[] {
+  const labels = new Set<string>();
+  for (const name of names) for (const label of ctx.scope.get(name)?.from ?? []) labels.add(label);
+  return [...labels];
+}
+
+const fromMember = (from: string[]): { from?: string[] } => (from.length === 0 ? {} : { from });
 
 interface EffectOptions {
   /** The statement, for a step that IS the statement. */
@@ -503,7 +534,7 @@ function effectsOf(slots: ExprSlot[], ctx: Context, options: EffectOptions): Tas
   const reads = ctx.index.analysis.readsWithin(slots.map((slot) => slot.span));
   if (reads.length > 0) {
     const doc = statement !== undefined ? [statement] : slots.map((slot) => oneLine(slot.raw));
-    const uses = usesOf(facts, ctx);
+    const uses = usesOf(facts.names, ctx);
     steps.push({ ...readTask(reads, [...doc, ...whereLines(uses)], at), ...usesMember(uses) });
   }
   for (const prompt of facts.aiPrompts) {
@@ -548,13 +579,19 @@ function readTask(reads: Read[], doc: string[], at: Origin | undefined): TaskSte
 }
 
 /** The folded assignments a step reads, shown in its documentation. */
-function usesOf(facts: ExpressionFacts, ctx: Context): Use[] {
+function usesOf(names: Iterable<string>, ctx: Context): Use[] {
   const uses: Use[] = [];
-  for (const name of facts.names) {
-    const folded = ctx.scope.get(name)?.folded;
-    if (folded !== undefined) uses.push({ name, source: oneLine(folded) });
+  for (const name of names) {
+    const binding = ctx.scope.get(name);
+    if (binding?.folded !== undefined) uses.push({ name, source: oneLine(binding.folded), ...fromMember(binding.from ?? []) });
   }
   return uses;
+}
+
+/** The folded assignments a path's root reads: `xs-[…]->` or `(expr)-[…]->`. */
+function usesOfHead(root: PathRoot | undefined, ctx: Context): Use[] {
+  if (root === undefined) return [];
+  return usesOf(root.kind === 'name' ? [root.name] : factsOfSlots([root.expr], ctx).names, ctx);
 }
 
 const whereLines = (uses: Use[]): string[] => uses.map((use) => `where ${use.source}`);
@@ -579,7 +616,7 @@ function lowerWrite(write: WriteExpression, binding: string | undefined, ctx: Co
   const edge = recorded?.parents.at(-1)?.edge;
   const record = recorded?.target?.recordType;
   const at = origin(ctx.index, write.span);
-  const uses = usesOf(factsOfSlots(slots, ctx), ctx);
+  const uses = usesOf(factsOfSlots(slots, ctx).names, ctx);
   const doc = [at.source, ...whereLines(uses)];
   const what = edge ?? record ?? 'records';
   const sets = setsOf(write);
@@ -628,7 +665,7 @@ function lowerMatch(match: MatchExpression, binding: string | undefined, ctx: Co
   const system = recorded?.target === undefined ? undefined : ctx.index.analysis.system(recorded.target.instance);
   const what = recorded?.target?.recordType ?? recorded?.parents.at(-1)?.edge ?? 'record';
   const unique = match.uniqueBy.map((clause) => `unique by ${oneLine(clause.predicate.raw)}`);
-  return [
+  const steps: Step[] = [
     {
       kind: 'task',
       task: 'service',
@@ -640,6 +677,8 @@ function lowerMatch(match: MatchExpression, binding: string | undefined, ctx: Co
       at: origin(ctx.index, match.span),
     },
   ];
+  produced(binding, steps, ctx);
+  return steps;
 }
 
 function lowerLink(link: LinkExpression, binding: string | undefined, span: Span, ctx: Context): Step[] {
@@ -774,7 +813,7 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
   }
   const before = [...effectsOf(slots, ctx, {}), ...argSteps];
   const at = origin(ctx.index, span);
-  const uses = usesOf(factsOfSlots(slots, ctx), ctx);
+  const uses = usesOf(factsOfSlots(slots, ctx).names, ctx);
   const doc = [at.source, ...whereLines(uses)];
   const result = binding === undefined ? {} : { result: binding };
   if (declared !== undefined) {
@@ -864,13 +903,16 @@ function lowerBlock(block: TraversalBlock, binding: string | undefined, ctx: Con
   const what = read === undefined ? edges.join(' › ') || head : `${read.system.display} ${read.landing ?? edges.join(' › ')}`;
   const flow = closed(lowerBody(block.body, { ...ctx, scope: new Map(ctx.scope), returns: 'none' }), 'Done');
   const before = block.head.root?.kind === 'expression' ? effectsOf([block.head.root.expr], ctx, {}) : [];
+  const uses = usesOfHead(block.head.root, ctx);
   if (reshapesOnly(flow)) {
     // The read is the work; the loop over its records only builds the value.
     if (read === undefined) {
-      fold(binding, block.span, ctx);
+      fold(binding, ctx, { span: block.span, from: originsOf(uses.map((use) => use.name), ctx) });
       return before;
     }
-    return [...before, { ...readTask([read], [oneLine(head)], origin(ctx.index, block.span)), ...(binding === undefined ? {} : { result: binding }) }];
+    const step: TaskStep = { ...readTask([read], [oneLine(head)], origin(ctx.index, block.span)), ...(binding === undefined ? {} : { result: binding }) };
+    produced(binding, [step], ctx);
+    return [...before, step];
   }
   return [
     ...before,
@@ -881,11 +923,13 @@ function lowerBlock(block: TraversalBlock, binding: string | undefined, ctx: Con
       doc: [
         `Runs once per record of ${head}${aliases.length > 0 ? `, each held as ${joinWords(aliases)}` : ''}.`,
         ...(binding === undefined ? [] : [`Each run's return is collected into ${binding}.`]),
+        ...whereLines(uses),
       ],
       touches: read === undefined ? [] : [{ system: read.system, direction: 'read', what: edges.join(' › ') }],
       repeat: { sequential: true },
       flow,
       at: origin(ctx.index, block.span),
+      ...usesMember(uses),
     },
   ];
 }
@@ -903,6 +947,7 @@ interface CollectionSettings {
 
 function lowerCollection(collection: CollectionOpExpression, binding: string | undefined, span: Span, ctx: Context): Step[] {
   const before = effectsOf([collection.source], ctx, {});
+  const sourceNames = factsOfSlots([collection.source], ctx).names;
   const sourceName = oneLine(collection.source.raw);
   const settings = settingsOf(collection.config, ctx);
   const fn = collection.fn;
@@ -924,10 +969,12 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
     // value from it, so the read carries the loop's result, unless that step
     // already names a result of its own.
     const producer = before.at(-1);
-    if (producer !== undefined && producer.result === undefined && binding !== undefined) producer.result = binding;
-    fold(binding, span, ctx);
+    const carried = producer !== undefined && producer.result === undefined && binding !== undefined;
+    if (carried) producer.result = binding;
+    fold(binding, ctx, { span, from: carried ? readLabels(before) : originsOf(sourceNames, ctx) });
     return before;
   }
+  const uses = usesOf(sourceNames, ctx);
   const verb = collection.op === 'map' ? 'For each' : `${capitalise(collection.op)} each`;
   const notes: string[] = [];
   if (settings.concurrency !== undefined && settings.concurrency > 1) notes.push(`up to ${settings.concurrency} at once`);
@@ -939,6 +986,7 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
       : `Concurrency limit ${settings.concurrency} (BPMN cannot express the limit; it is noted here).`,
     ...(settings.onError === undefined ? [] : [`onError: "${settings.onError}": a failing member is reported and the others carry on.`]),
     sourceOf(ctx.index, span),
+    ...whereLines(uses),
   ];
   return [
     ...before,
@@ -951,6 +999,7 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
       repeat: { sequential: !(settings.concurrency !== undefined && settings.concurrency > 1) },
       flow: closed(flow, 'Done'),
       at: origin(ctx.index, span),
+      ...usesMember(uses),
     },
   ];
 }
@@ -985,6 +1034,7 @@ function lowerIf(statement: IfStatement, ctx: Context): Step[] {
   const conditions = statement.arms.map((arm) => arm.condition);
   const before = effectsOf(conditions, ctx, {});
   const branch = (body: Statement[]): Flow => lowerBody(body, { ...ctx, scope: new Map(ctx.scope) });
+  const uses = usesOf(factsOfSlots(conditions, ctx).names, ctx);
   return [
     ...before,
     {
@@ -995,8 +1045,9 @@ function lowerIf(statement: IfStatement, ctx: Context): Step[] {
         flow: branch(arm.body),
       })),
       ...(statement.elseArm === undefined ? {} : { otherwise: branch(statement.elseArm.body) }),
-      doc: whereLines(usesOf(factsOfSlots(conditions, ctx), ctx)),
+      doc: whereLines(uses),
       ...(conditions[0] === undefined ? {} : { at: origin(ctx.index, conditions[0].span) }),
+      ...usesMember(uses),
     },
   ];
 }
@@ -1029,13 +1080,15 @@ function lowerAwait(expression: AwaitExpression, binding: string | undefined, ct
       const edges = walk === undefined ? [] : edgesOf(walk.steps);
       const root = (awaited?.kind === 'traversal' ? awaited.root : undefined) ?? walk?.root ?? oneLine(source.head.hopsRaw);
       const edge = (awaited?.kind === 'traversal' ? awaited.edge : undefined) ?? edges.at(-1) ?? 'arrival';
+      const uses = usesOfHead(source.head.root, ctx);
       const wait: WaitStep = {
         kind: 'wait',
         trigger: { kind: 'message', message: `${root} ${edge}` },
         name: `Wait for ${source.arrivalsOnly === true ? 'new ' : ''}${edge} on ${root}`,
         ...result,
-        doc,
+        doc: [...doc, ...whereLines(uses)],
         touches: read === undefined ? [] : [{ system: read.system, direction: 'read', what: edge }],
+        ...usesMember(uses),
       };
       return [wait];
     }
@@ -1066,14 +1119,16 @@ function lowerAwait(expression: AwaitExpression, binding: string | undefined, ct
       const label = written === undefined ? text : conditionLabel(written, ctx.index.languageVersion);
       const every = source.every === undefined ? 'every 1 hour (the default)' : `every ${describeDuration(source.every.raw)}`;
       const reads = ctx.index.analysis.readsWithin(spans).map((read) => `${read.system.display} ${read.edges.join(' › ')}`);
+      const uses = written === undefined ? [] : usesOf(factsOfSlots([written], ctx).names, ctx);
       return [
         {
           kind: 'wait',
           trigger: { kind: 'condition', condition: text },
           name: `Wait until ${shorten(label, 60)}`,
           ...result,
-          doc: [...doc, `Re-checked ${every}.`, ...(reads.length > 0 ? [`Each check reads ${joinWords([...new Set(reads)])}.`] : [])],
+          doc: [...doc, `Re-checked ${every}.`, ...(reads.length > 0 ? [`Each check reads ${joinWords([...new Set(reads)])}.`] : []), ...whereLines(uses)],
           touches: [],
+          ...usesMember(uses),
         },
       ];
     }

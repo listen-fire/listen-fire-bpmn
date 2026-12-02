@@ -60,7 +60,8 @@ Queries are carried as text, types are dropped, and expressions are folded into 
     <bpmn:subProcess id="SubProcess_1" name="For each lines&#10;→ posted" lf:kind="plain">
       <bpmn:documentation>map(lines, …): runs once per member, collected into posted.
 No concurrency setting: members run one at a time.
-posted = map(lines, (l) => { write channel-[:Messages]-> { Message: l } })</bpmn:documentation>
+posted = map(lines, (l) => { write channel-[:Messages]-> { Message: l } })
+where lines = map(gh-[n:Notifications WHERE n.Reason == "mention" ORDER BY n.`Updated At` DESC]->, (n) => { return "• ${n.Title} (${n.Reason})" })</bpmn:documentation>
       <bpmn:incoming>Flow_8</bpmn:incoming>
       <bpmn:outgoing>Flow_12</bpmn:outgoing>
       <bpmn:multiInstanceLoopCharacteristics id="MultiInstanceLoopCharacteristics_1" isSequential="true" />
@@ -85,7 +86,8 @@ No concurrency setting: members run one at a time.
 checked = map(lines, (l) => {
     if (count(l) == 0) { fail("empty line") }
     return l
-  })</bpmn:documentation>
+  })
+where lines = map(gh-[n:Notifications WHERE n.Reason == "mention" ORDER BY n.`Updated At` DESC]->, (n) => { return "• ${n.Title} (${n.Reason})" })</bpmn:documentation>
       <bpmn:incoming>Flow_12</bpmn:incoming>
       <bpmn:outgoing>Flow_13</bpmn:outgoing>
       <bpmn:multiInstanceLoopCharacteristics id="MultiInstanceLoopCharacteristics_2" isSequential="true" />

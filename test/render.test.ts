@@ -286,8 +286,8 @@ describe('the step facts', () => {
     const { steps } = await render('shaping_loops');
     const post = steps.find((s) => s.kind === 'write' && s.source.includes('Mentions:'));
     expect(post?.uses).toEqual([
-      { name: 'lines', source: expect.stringMatching(/^lines = map\(gh-\[n:Notifications/) },
-      { name: 'tags', source: expect.stringMatching(/^tags = map\(lines/) },
+      { name: 'lines', source: expect.stringMatching(/^lines = map\(gh-\[n:Notifications/), from: ['GitHub Notifications'] },
+      { name: 'tags', source: expect.stringMatching(/^tags = map\(lines/), from: ['GitHub Notifications'] },
     ]);
     expect(steps.find((s) => s.kind === 'decision')).not.toHaveProperty('uses');
     expect(steps.filter((s) => s.uses === undefined).length).toBeGreaterThan(0);
@@ -390,6 +390,57 @@ listen to manual-[:Invocations]-> fire Go
     );
     expect(steps.find((step) => step.title === 'Read GitHub Notifications')).toMatchObject({ kind: 'read' });
     expect(names(reading, 'bpmn:SubProcess')).toEqual([expect.stringMatching(/^For each .* \(up to 8 at once\)\n→ high_lines$/)]);
+  });
+});
+
+// Morning Recap's Evertrace chain: two hidden loops over reads, folded into
+// one list, which a decision, a wait and a kept loop each use.
+const BUILT_FROM = `gh = connect \`@lf/github\` using my_github
+chat = connect \`@lf/slack\` using team_workspace
+
+function Go(run: <manual-[:Invocations]->>) {
+  hs = only(chat-[c:Channels WHERE c.Name == "dealflow"]->)
+  if (hs == null) { fail("no #dealflow channel") }
+  high_lines = map(coalesce(hs-[h:Messages ORDER BY h.Timestamp ASC]->, []), (h) => {
+    return "[High] \${h.Message}"
+  }, { concurrency: 8 })
+  general_lines = map(coalesce(gh-[g:Notifications ORDER BY g.\`Updated At\` DESC]->, []), (g) => {
+    return "[General] \${g.Title}"
+  }, { concurrency: 8 })
+  ev_lines = [...high_lines, ...general_lines]
+  if (count(ev_lines) > 30) { fail("too many lines") }
+  await until(() => {
+    refresh hs
+    return count(ev_lines) > 0 && hs.Name != ""
+  }, { every: 1h })
+  map(ev_lines, (line) => { write hs-[:Messages]-> { Message: line } }, { concurrency: 4 })
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+
+describe('built from', () => {
+  const evLines = { name: 'ev_lines', source: 'ev_lines = [...high_lines, ...general_lines]', from: ['Slack Messages', 'GitHub Notifications'] };
+
+  it('names, on a kept loop, the reads a folded value was built from, through the values it folds', async () => {
+    const { steps } = await renderImporting(BUILT_FROM, undefined);
+    const loop = steps.find((step) => step.title.startsWith('For each'));
+    expect(loop?.uses).toEqual([evLines]);
+  });
+
+  it('gives a decision and a wait the values they use', async () => {
+    const { steps, reading } = await renderImporting(BUILT_FROM, undefined);
+    expect(steps.find((step) => step.title === 'If count(ev_lines) > 30')?.uses).toEqual([evLines]);
+    expect(steps.find((step) => step.title.startsWith('Wait until'))?.uses).toEqual([evLines]);
+    const wait = reading.nodes.find((n) => n.type === 'bpmn:IntermediateCatchEvent');
+    expect(wait?.documentation).toContain('where ev_lines = [...high_lines, ...general_lines]');
+  });
+
+  it('names the read a hidden loop consumed, not the read its walk starts from', async () => {
+    const { steps } = await renderImporting(BUILT_FROM.replace('[...high_lines, ...general_lines]', '[...high_lines]'), undefined);
+    expect(steps.find((step) => step.title === 'Read Slack Messages')).toMatchObject({ result: 'high_lines' });
+    const loop = steps.find((step) => step.title.startsWith('For each'));
+    expect(loop?.uses).toEqual([{ name: 'ev_lines', source: 'ev_lines = [...high_lines]', from: ['Slack Messages'] }]);
   });
 });
 
