@@ -631,12 +631,27 @@ listen to manual-[:Invocations]-> fire intake
 
 listen to manual-[:Invocations]-> fire intake
 `;
-    for (const drawWith of [undefined, await withLibraries({ 'lib/deals': { source: DEALS } })]) {
+    const cases: Array<[CatalogSnapshot | undefined, string]> = [
+      [undefined, 'which no catalog snapshot was given to read'],
+      [await withLibraries({ 'lib/deals': { source: DEALS } }), 'which the catalog snapshot does not hold'],
+    ];
+    for (const [drawWith, why] of cases) {
       const { warnings } = await renderImporting(root, drawWith);
-      expect(warnings.filter((warning) => warning.startsWith('listen fires'))).toEqual([
-        expect.stringContaining('`lib/common`'),
-      ]);
+      expect(warnings.filter((warning) => warning.startsWith('listen fires'))).toEqual([`listen fires \`intake\`, imported from \`lib/common\`, ${why}; not drawn`]);
     }
+  });
+
+  it('says a listen\'s file does not check, once, when the snapshot holds it but it does not check', async () => {
+    const root = `import { \`Deal Intake\` as intake } from "lib/common"
+
+listen to manual-[:Invocations]-> fire intake
+`;
+    const broken = COMMON.replace('Notify(run.Text)', 'Notify(run.Missing)');
+    const { warnings } = await renderImporting(root, await withLibraries({ 'lib/common': { source: broken } }));
+    expect(warnings).toEqual([
+      expect.stringMatching(/^`lib\/common` does not check \(MOV_\w+ .+\); /),
+      'listen fires `intake`, imported from `lib/common`, which does not check; not drawn',
+    ]);
   });
 
   it('draws an opaque call, and says so, when the snapshot lacks the file', async () => {

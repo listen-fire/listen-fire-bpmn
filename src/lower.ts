@@ -99,6 +99,12 @@ interface ProgramIndex {
   warnings: string[];
 }
 
+/** An imported file that cannot be drawn. Its own warning gives the detail;
+ *  `why` is the reason a listen on one of its movements repeats in brief. */
+interface Undrawable {
+  why: 'which no catalog snapshot was given to read' | 'which the catalog snapshot does not hold' | 'which does not check';
+}
+
 /** What the files drawn into one diagram share. */
 interface Drawing {
   /** Each function's process id, by `processKey`. */
@@ -106,9 +112,9 @@ interface Drawing {
   /** Functions reached by a call, still to be drawn. */
   calledQueue: Array<{ file: ProgramIndex; name: string }>;
   warnings: string[];
-  /** Each imported file read so far, by path; null for one that cannot be
-   *  drawn, so it is tried, and warned about, once. */
-  files: Map<string, ProgramIndex | null>;
+  /** Each imported file read so far, by path, or why it cannot be drawn, so
+   *  it is tried, and warned about, once. */
+  files: Map<string, ProgramIndex | Undrawable>;
   /** What an imported file is read with: the root's own pin, snapshot and
    *  words. */
   input: LowerInput;
@@ -150,7 +156,7 @@ export function lowerProgram(input: LowerInput): Diagram {
     const fn = target?.file.functions.get(target.name);
     if (target === undefined || fn === undefined) {
       const imported = index.imports.get(statement.movement);
-      const why = imported === undefined ? 'which is not declared in this file' : `imported from \`${imported.path}\`, which the catalog snapshot does not give`;
+      const why = imported === undefined ? 'which is not declared in this file' : `imported from \`${imported.path}\`, ${undrawnWhy(imported, index)}`;
       index.warnings.push(`listen fires \`${statement.movement}\`, ${why}; not drawn`);
       continue;
     }
@@ -188,6 +194,11 @@ function systemsOf(root: System[], touched: Map<string, System>): System[] {
   return [...systems.values()];
 }
 
+function undrawnWhy(imported: { path: string; name: string }, index: ProgramIndex): string {
+  const file = fileIndex(imported.path, index.drawing);
+  return 'why' in file ? file.why : `which does not declare \`${imported.name}\``;
+}
+
 function processKey(path: string | undefined, name: string): string {
   return `${path ?? ''}\u0000${name}`;
 }
@@ -221,8 +232,8 @@ function indexFile(file: { program: Program; source: string; analysis: AnalysisI
 }
 
 /** An imported file, read once from the snapshot and analysed under the
- *  root's pin, as the checker checked it; null when it cannot be drawn. */
-function fileIndex(path: string, drawing: Drawing): ProgramIndex | null {
+ *  root's pin, as the checker checked it. */
+function fileIndex(path: string, drawing: Drawing): ProgramIndex | Undrawable {
   const known = drawing.files.get(path);
   if (known !== undefined) return known;
   const file = readImportedFile(path, drawing);
@@ -230,17 +241,17 @@ function fileIndex(path: string, drawing: Drawing): ProgramIndex | null {
   return file;
 }
 
-function readImportedFile(path: string, drawing: Drawing): ProgramIndex | null {
+function readImportedFile(path: string, drawing: Drawing): ProgramIndex | Undrawable {
   const { snapshot, vocabulary, languageVersion } = drawing.input;
   const opaque = 'its movements are drawn as calls without their processes';
   if (snapshot === undefined) {
     drawing.warnings.push(`\`${path}\` is imported, but no catalog snapshot was given to read it from; ${opaque}`);
-    return null;
+    return { why: 'which no catalog snapshot was given to read' };
   }
   const saved = snapshot.files?.[path];
   if (saved === undefined) {
     drawing.warnings.push(`\`${path}\` is imported, but the catalog snapshot does not hold it; ${opaque}`);
-    return null;
+    return { why: 'which the catalog snapshot does not hold' };
   }
   let analysis: StoryAnalysis;
   try {
@@ -248,12 +259,12 @@ function readImportedFile(path: string, drawing: Drawing): ProgramIndex | null {
   } catch (error) {
     if (!(error instanceof RustCheckRefused)) throw error;
     drawing.warnings.push(`\`${path}\` does not check (${error.message}); ${opaque}`);
-    return null;
+    return { why: 'which does not check' };
   }
   const error = analysis.diagnostics.find((diagnostic) => diagnosticSeverity(diagnostic) === 'error');
   if (analysis.scopes.length === 0 || error !== undefined) {
     drawing.warnings.push(`\`${path}\` does not check${error === undefined ? '' : ` (${error.code} ${error.message})`}; ${opaque}`);
-    return null;
+    return { why: 'which does not check' };
   }
   const program = parseProgram(saved.source, { languageVersion });
   return indexFile({ program, source: saved.source, analysis: new AnalysisIndex(analysis, vocabulary), path }, drawing);
@@ -835,7 +846,7 @@ function functionNamed(name: string, index: ProgramIndex): { file: ProgramIndex;
   const imported = index.imports.get(name);
   if (imported === undefined) return undefined;
   const file = fileIndex(imported.path, index.drawing);
-  return file?.functions.has(imported.name) === true ? { file, name: imported.name } : undefined;
+  return 'why' in file || !file.functions.has(imported.name) ? undefined : { file, name: imported.name };
 }
 
 /** A call activity's link to the callee's process, which is queued to be drawn. */
