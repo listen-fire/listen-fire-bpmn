@@ -20,6 +20,7 @@ const CATALOGS: Record<string, string> = {
   github_triage: 'handbook',
   inbound_intake: 'handbook',
   payment_failed: 'project',
+  shaping_loops: 'handbook',
   support_email_triage: 'handbook',
   who_takes_it: 'handbook',
 };
@@ -316,5 +317,31 @@ describe('manifest words', () => {
     const shapes = [...xml.matchAll(attio)].map((m) => m[0]);
     expect(shapes.some((shape) => shape.includes('bioc:stroke="#5b6275"') && shape.includes('bioc:fill="#f6f7f9"'))).toBe(true);
     expect(xml).not.toMatch(/#334155|#64748b/);
+  });
+});
+
+describe('data shaping', () => {
+  it('does not draw a loop whose body only returns a value', async () => {
+    const { reading } = await render('shaping_loops');
+    const loops = names(reading, 'bpmn:SubProcess').filter((name) => name.startsWith('For each'));
+    expect(loops).toHaveLength(2);
+    expect(loops.every((name) => !name.includes('Notification'))).toBe(true);
+  });
+
+  it("carries the loop's binding on the read it consumed", async () => {
+    const { steps, reading } = await render('shaping_loops');
+    const read = steps.find((step) => step.kind === 'read');
+    expect(read?.result).toBe('lines');
+    expect(steps.filter((step) => step.kind === 'read').map((step) => step.result)).toEqual(['lines', 'titles', 'channel']);
+    expect(names(reading, 'bpmn:SubProcess').filter((name) => name.startsWith('For each'))).toHaveLength(2);
+  });
+
+  it('keeps the box for a loop that writes or can fail', async () => {
+    const { reading } = await render('shaping_loops');
+    const loops = reading.nodes.filter((n) => n.type === 'bpmn:SubProcess').map((n) => n.documentation).join('\n');
+    expect(loops).toContain('posted');
+    expect(loops).toContain('checked');
+    expect(loops).not.toContain('collected into tags');
+    expect(loops).not.toContain('collected into lines');
   });
 });

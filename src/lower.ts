@@ -40,6 +40,7 @@ import { describeDuration, isoDuration } from './durations.js';
 import { emptyFacts, factsOfSlot, mergeFacts, type ExpressionFacts } from './expressions.js';
 import {
   flowEnds,
+  reshapesOnly,
   unreachable,
   type Diagram,
   type EndStep,
@@ -704,6 +705,14 @@ function lowerBlock(block: TraversalBlock, binding: string | undefined, ctx: Con
   const what = read === undefined ? edges.join(' › ') || head : `${read.system.display} ${read.landing ?? edges.join(' › ')}`;
   const flow = closed(lowerBody(block.body, { ...ctx, scope: new Map(ctx.scope), returns: 'none' }), 'Done');
   const before = block.head.root?.kind === 'expression' ? effectsOf([block.head.root.expr], ctx, {}) : [];
+  if (reshapesOnly(flow)) {
+    // The read is the work; the loop over its records only builds the value.
+    if (read === undefined) {
+      fold(binding, block.span, ctx);
+      return before;
+    }
+    return [...before, { ...readTask([read], [oneLine(head)], origin(ctx.index, block.span)), ...(binding === undefined ? {} : { result: binding }) }];
+  }
   return [
     ...before,
     {
@@ -751,7 +760,11 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
   } else {
     flow = lowerArmRef(fn.name, fn.span, { ...ctx, scope: new Map(ctx.scope) });
   }
-  if (flow.length === 0) {
+  if (flow.length === 0 || reshapesOnly(flow)) {
+    // The source's read is the work the reader needs; the loop only builds a
+    // value from it, so the read carries the loop's result.
+    const producer = before.at(-1);
+    if (producer !== undefined && binding !== undefined) producer.result = binding;
     fold(binding, span, ctx);
     return before;
   }

@@ -189,6 +189,32 @@ export function stepEnds(step: Step): boolean {
   }
 }
 
+/** Whether `flow` only reshapes data: it ends, or branches, among paths that
+ *  end quietly, and does no work a process reader would map (a read, a write,
+ *  a wait, a failure). A loop with such a body adds nothing to the picture. */
+export function reshapesOnly(flow: Flow): boolean {
+  return flow.every(stepReshapesOnly);
+}
+
+function stepReshapesOnly(step: Step): boolean {
+  switch (step.kind) {
+    case 'end':
+      return step.end !== 'error';
+    case 'choice':
+      return step.arms.every((arm) => reshapesOnly(arm.flow)) && (step.otherwise === undefined || reshapesOnly(step.otherwise));
+    case 'all':
+      return step.arms.every(reshapesOnly);
+    case 'scope':
+      return step.touches.length === 0 && reshapesOnly(step.flow);
+    case 'task':
+    case 'wait':
+    case 'firstEvent':
+      return false;
+    default:
+      return unreachable(step);
+  }
+}
+
 /** A step's name as drawn: its result on a line of its own. */
 export function withResult(name: string, result: string | undefined): string {
   return result === undefined ? name : `${name}\n→ ${result}`;

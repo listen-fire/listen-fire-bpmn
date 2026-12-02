@@ -1,0 +1,20 @@
+gh   = connect `@lf/github` using my_github
+chat = connect `@lf/slack` using my_slack
+
+function digest(t: <cron-[:Ticks]->>) {
+  lines = map(gh-[n:Notifications WHERE n.Reason == "mention" ORDER BY n.`Updated At` DESC]->, (n) => { return "• ${n.Title} (${n.Reason})" })
+  titles = gh-[n:Notifications ORDER BY n.`Updated At` DESC]-> { return "${n.Title}" }
+  tags = map(lines, (l) => {
+    if (count(l) > 40) { return "long" } else { return "short" }
+  })
+  channel = only(chat-[ch:Channels WHERE ch.Name == "general"]->)
+  if (channel == null) { fail("no #general channel") }
+  posted = map(lines, (l) => { write channel-[:Messages]-> { Message: l } })
+  checked = map(lines, (l) => {
+    if (count(l) == 0) { fail("empty line") }
+    return l
+  })
+  write channel-[:Messages]-> { Message: "Mentions:\n${Text.join(lines, "\n")} ${count(tags)} ${count(titles)} ${count(posted)} ${count(checked)}" }
+}
+
+listen to cron-[t:Ticks WHERE t.Schedule == "30 8 * * 1-5"]-> fire digest
