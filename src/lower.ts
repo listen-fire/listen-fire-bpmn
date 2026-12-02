@@ -1,17 +1,23 @@
 // The mapping: a checked program to the diagram's tree (flow.ts). One process
-// per function a `listen` fires, plus one per function those call. The parse
+// per function a `listen` fires, plus one per function those call, in this
+// file or in a file it imports (read from the catalog snapshot). The parse
 // tree gives the order and nesting of statements and the text of conditions;
 // the story analysis gives which system each step reads or writes, what each
 // listen and wait is on, and which calls are calls of functions.
 // Expressions and plain assignments fold into the steps that use them.
 
 import {
+  RustCheckRefused,
   constructionAsCall,
+  diagnosticSeverity,
+  parseProgram,
+  storyAnalysisInRust,
   treeOfSlot,
   writtenArms,
   type ArmExpression,
   type AwaitExpression,
   type CallStatement,
+  type CatalogSnapshot,
   type ClosureExpression,
   type CollectionOpExpression,
   type CombinatorExpression,
@@ -29,18 +35,20 @@ import {
   type RValue,
   type Span,
   type Statement,
+  type StoryAnalysis,
   type StoryExtractNode,
   type StoryWalk,
   type TraversalBlock,
   type WriteExpression,
 } from '@listen-fire/movement-lang';
 
-import { aliasesOf, edgesOf, type AnalysisIndex, type Read } from './analysis.js';
+import { AnalysisIndex, aliasesOf, edgesOf, type Read } from './analysis.js';
 import { describeDuration, isoDuration } from './durations.js';
 import { emptyFacts, factsOfSlot, mergeFacts, type ExpressionFacts } from './expressions.js';
 import {
   flowEnds,
   reshapesOnly,
+  systemKey,
   unreachable,
   type Diagram,
   type EndStep,
@@ -59,6 +67,7 @@ import {
   type WaitStep,
 } from './flow.js';
 import { conditionLabel, joinWords, oneLine, shorten, templateLabel } from './labels.js';
+import type { Vocabulary } from './vocabulary.js';
 
 /** What the diagram keeps about a name the analysis does not draw: a closure
  *  bound to it, or the assignment folded into the steps that read it. */
@@ -67,16 +76,36 @@ interface Binding {
   folded?: string;
 }
 
+/** One file of the program: the root, or a file it imports. */
 interface ProgramIndex {
+  /** The import path; absent for the program's own file. */
+  path?: string;
   source: string[];
   languageVersion: LanguageVersion;
   analysis: AnalysisIndex;
   functions: Map<string, MovementDeclaration>;
   fileScope: Map<string, Binding>;
+  /** Each name imported from another file, as it is called here (its alias
+   *  applied), to that file and the name it exports. */
+  imports: Map<string, { path: string; name: string }>;
+  drawing: Drawing;
+  /** The drawing's warnings, so every file's steps say theirs in one list. */
+  warnings: string[];
+}
+
+/** What the files drawn into one diagram share. */
+interface Drawing {
+  /** Each function's process id, by `processKey`. */
   processIds: Map<string, string>;
   /** Functions reached by a call, still to be drawn. */
-  calledQueue: string[];
+  calledQueue: Array<{ file: ProgramIndex; name: string }>;
   warnings: string[];
+  /** Each imported file read so far, by path; null for one that cannot be
+   *  drawn, so it is tried, and warned about, once. */
+  files: Map<string, ProgramIndex | null>;
+  /** What an imported file is read with: the root's own pin, snapshot and
+   *  words. */
+  input: LowerInput;
 }
 
 interface Context {
@@ -94,12 +123,18 @@ export interface LowerInput {
   source: string;
   analysis: AnalysisIndex;
   languageVersion: LanguageVersion;
+  /** The words each imported file's systems are named with, as the root's are. */
+  vocabulary: Vocabulary;
+  /** Where imported files are read from; without it, a call of an imported
+   *  movement is drawn as a call with no process. */
+  snapshot?: CatalogSnapshot;
   /** The file's name, for the process documentation. */
   fileName?: string;
 }
 
 export function lowerProgram(input: LowerInput): Diagram {
-  const index = indexProgram(input);
+  const drawing: Drawing = { processIds: new Map(), calledQueue: [], warnings: [], files: new Map(), input };
+  const index = indexFile({ program: input.program, source: input.source, analysis: input.analysis }, drawing);
   const processes: ProcessFlow[] = [];
   const fired = new Map<string, Start[]>();
   for (const statement of input.program.statements) {
@@ -115,35 +150,57 @@ export function lowerProgram(input: LowerInput): Diagram {
     const fn = index.functions.get(name);
     if (fn !== undefined) processes.push(lowerFunction(fn, starts, index, input.fileName));
   }
-  const drawn = new Set(fired.keys());
-  for (let name = index.calledQueue.shift(); name !== undefined; name = index.calledQueue.shift()) {
-    const fn = index.functions.get(name);
-    if (fn === undefined || drawn.has(fn.name)) continue;
-    drawn.add(fn.name);
+  const drawn = new Set([...fired.keys()].map((name) => processKey(undefined, name)));
+  const drawnFiles = new Set([index]);
+  for (let next = drawing.calledQueue.shift(); next !== undefined; next = drawing.calledQueue.shift()) {
+    const fn = next.file.functions.get(next.name);
+    const key = processKey(next.file.path, next.name);
+    if (fn === undefined || drawn.has(key)) continue;
+    drawn.add(key);
+    drawnFiles.add(next.file);
     const start: Start = { kind: 'none', name: 'Called', doc: ['Started by a call from another function.'] };
-    processes.push(lowerFunction(fn, [start], index, input.fileName));
+    processes.push(lowerFunction(fn, [start], next.file, next.file.path ?? input.fileName));
   }
+  // An imported file's other movements are its own program's to draw.
   for (const name of index.functions.keys()) {
-    if (!drawn.has(name)) index.warnings.push(`function \`${name}\` is neither fired by a listen nor called; not drawn`);
+    if (!drawn.has(processKey(undefined, name))) index.warnings.push(`function \`${name}\` is neither fired by a listen nor called; not drawn`);
   }
-  return { processes, systems: input.analysis.systems, warnings: index.warnings };
+  return { processes, systems: systemsOf(drawnFiles), warnings: drawing.warnings };
 }
 
-function indexProgram(input: LowerInput): ProgramIndex {
+/** Every drawn file's systems, one pool each: a library that writes a system
+ *  the root also connects writes the same pool. */
+function systemsOf(files: Iterable<ProgramIndex>): System[] {
+  const systems = new Map<string, System>();
+  for (const file of files) {
+    for (const system of file.analysis.systems) if (!systems.has(systemKey(system))) systems.set(systemKey(system), system);
+  }
+  return [...systems.values()];
+}
+
+function processKey(path: string | undefined, name: string): string {
+  return `${path ?? ''}\u0000${name}`;
+}
+
+function indexFile(file: { program: Program; source: string; analysis: AnalysisIndex; path?: string }, drawing: Drawing): ProgramIndex {
   const index: ProgramIndex = {
-    source: input.source.split('\n'),
-    languageVersion: input.languageVersion,
-    analysis: input.analysis,
+    ...(file.path === undefined ? {} : { path: file.path }),
+    source: file.source.split('\n'),
+    languageVersion: drawing.input.languageVersion,
+    analysis: file.analysis,
     functions: new Map(),
     fileScope: new Map(),
-    processIds: new Map(),
-    calledQueue: [],
-    warnings: [],
+    imports: new Map(),
+    drawing,
+    warnings: drawing.warnings,
   };
-  for (const statement of input.program.statements) {
+  for (const statement of file.program.statements) {
     if (statement.kind === 'movement') {
       index.functions.set(statement.name, statement);
-      index.processIds.set(statement.name, `Process_${slug(statement.name)}`);
+      const id = file.path === undefined ? `Process_${slug(statement.name)}` : `Process_${slug(file.path)}_${slug(statement.name)}`;
+      drawing.processIds.set(processKey(file.path, statement.name), id);
+    } else if (statement.kind === 'import' && statement.source.kind === 'file') {
+      for (const imported of statement.names) index.imports.set(imported.alias ?? imported.name, { path: statement.source.path, name: imported.name });
     } else if (statement.kind === 'assign' && statement.value.kind === 'closure') {
       index.fileScope.set(statement.name, { closure: statement.value.closure });
     } else if (statement.kind === 'assign' && statement.value.kind !== 'construct') {
@@ -151,6 +208,45 @@ function indexProgram(input: LowerInput): ProgramIndex {
     }
   }
   return index;
+}
+
+/** An imported file, read once from the snapshot and analysed under the
+ *  root's pin, as the checker checked it; null when it cannot be drawn. */
+function fileIndex(path: string, drawing: Drawing): ProgramIndex | null {
+  const known = drawing.files.get(path);
+  if (known !== undefined) return known;
+  const file = readImportedFile(path, drawing);
+  drawing.files.set(path, file);
+  return file;
+}
+
+function readImportedFile(path: string, drawing: Drawing): ProgramIndex | null {
+  const { snapshot, vocabulary, languageVersion } = drawing.input;
+  const opaque = 'its movements are drawn as calls without their processes';
+  if (snapshot === undefined) {
+    drawing.warnings.push(`\`${path}\` is imported, but no catalog snapshot was given to read it from; ${opaque}`);
+    return null;
+  }
+  const saved = snapshot.files?.[path];
+  if (saved === undefined) {
+    drawing.warnings.push(`\`${path}\` is imported, but the catalog snapshot does not hold it; ${opaque}`);
+    return null;
+  }
+  let analysis: StoryAnalysis;
+  try {
+    analysis = storyAnalysisInRust(saved.source, snapshot, { languageVersion });
+  } catch (error) {
+    if (!(error instanceof RustCheckRefused)) throw error;
+    drawing.warnings.push(`\`${path}\` does not check (${error.message}); ${opaque}`);
+    return null;
+  }
+  const error = analysis.diagnostics.find((diagnostic) => diagnosticSeverity(diagnostic) === 'error');
+  if (analysis.scopes.length === 0 || error !== undefined) {
+    drawing.warnings.push(`\`${path}\` does not check${error === undefined ? '' : ` (${error.code} ${error.message})`}; ${opaque}`);
+    return null;
+  }
+  const program = parseProgram(saved.source, { languageVersion });
+  return indexFile({ program, source: saved.source, analysis: new AnalysisIndex(analysis, vocabulary), path }, drawing);
 }
 
 // ── Starts ──
@@ -218,7 +314,7 @@ function lowerFunction(fn: MovementDeclaration, starts: Start[], index: ProgramI
     touched.size > 0 ? `Connected systems it touches: ${[...touched].join(', ')}.` : 'It touches no connected system.',
     'Queries are carried as text, types are dropped, and expressions are folded into the steps that use them; the program is the authority.',
   ];
-  return { id: index.processIds.get(fn.name) ?? `Process_${slug(fn.name)}`, name: fn.name, doc, starts, flow };
+  return { id: index.drawing.processIds.get(processKey(index.path, fn.name)) ?? `Process_${slug(fn.name)}`, name: fn.name, doc, starts, flow };
 }
 
 function collectSystems(flow: Flow, into: Set<string>): void {
@@ -258,7 +354,7 @@ function lowerBody(statements: Statement[], ctx: Context): Flow {
     if (flowEnds(flow)) {
       const rest = statements.slice(position).filter((s) => !isDeclaration(s));
       if (rest.length > 0) {
-        ctx.index.warnings.push(`line ${statement.span.start.line}: ${rest.length} statement(s) after a path that always ends are unreachable; not drawn`);
+        ctx.index.warnings.push(`${lineOf(ctx.index, statement.span)}: ${rest.length} statement(s) after a path that always ends are unreachable; not drawn`);
       }
       break;
     }
@@ -389,7 +485,7 @@ function effectsOf(slots: ExprSlot[], ctx: Context, options: EffectOptions): Tas
   const facts = factsOfSlots(slots, ctx);
   const steps: TaskStep[] = [];
   const statement = options.at?.source;
-  const at = options.at ?? originOfSlots(slots);
+  const at = options.at ?? originOfSlots(ctx.index, slots);
   const reads = ctx.index.analysis.readsWithin(slots.map((slot) => slot.span));
   if (reads.length > 0) {
     const doc = statement !== undefined ? [statement] : slots.map((slot) => oneLine(slot.raw));
@@ -630,9 +726,11 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
   }
   const callee = ctx.index.analysis.symbol(call.callee, call.span);
   const local = ctx.scope.get(call.callee)?.closure;
-  const declared = callee?.kind === 'movement' && ctx.index.functions.has(call.callee);
-  const external = callee?.kind === 'fileImport' || callee?.kind === 'plugin';
-  if (!declared && !external && local === undefined) {
+  const movement = callee?.kind === 'movement' || callee?.kind === 'fileImport';
+  const declared = movement ? functionNamed(call.callee, ctx.index) : undefined;
+  // An imported movement whose file cannot be drawn is still a call.
+  const external = callee?.kind === 'plugin' || (movement && (callee.kind === 'fileImport' || ctx.index.imports.has(call.callee)));
+  if (declared === undefined && !external && local === undefined) {
     // A built-in (`only`, `count`, `Text.join`): an expression.
     if (call.expression !== undefined) return lowerExpression(call.expression, binding, span, ctx);
     return [unmapped(`a call of \`${call.callee}\``, span, ctx)];
@@ -665,17 +763,33 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
   const uses = usesOf(factsOfSlots(slots, ctx), ctx);
   const doc = [at.source, ...whereLines(uses)];
   const result = binding === undefined ? {} : { result: binding };
-  if (declared) {
-    ctx.index.calledQueue.push(call.callee);
-    const calls = ctx.index.processIds.get(call.callee);
-    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...(calls === undefined ? {} : { calls }), ...usesMember(uses) }];
+  if (declared !== undefined) {
+    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...calling(declared, ctx), ...usesMember(uses) }];
   }
   if (local !== undefined) return [...before, { ...closureScope(call.callee, local, doc, at, ctx), ...usesMember(uses) }];
   if (callee?.kind === 'plugin') {
     return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [], at, ...usesMember(uses) }];
   }
-  // A function imported from another file: its own diagram draws it.
+  // A function imported from a file the snapshot does not give: its own
+  // diagram draws it.
   return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...usesMember(uses) }];
+}
+
+/** The function `name` calls from `index`'s file: one declared there, or one
+ *  it imports from a file that can be drawn. */
+function functionNamed(name: string, index: ProgramIndex): { file: ProgramIndex; name: string } | undefined {
+  if (index.functions.has(name)) return { file: index, name };
+  const imported = index.imports.get(name);
+  if (imported === undefined) return undefined;
+  const file = fileIndex(imported.path, index.drawing);
+  return file?.functions.has(imported.name) === true ? { file, name: imported.name } : undefined;
+}
+
+/** A call activity's link to the callee's process, which is queued to be drawn. */
+function calling(callee: { file: ProgramIndex; name: string }, ctx: Context): { calls?: string } {
+  ctx.index.drawing.calledQueue.push(callee);
+  const calls = ctx.index.drawing.processIds.get(processKey(callee.file.path, callee.name));
+  return calls === undefined ? {} : { calls };
 }
 
 function closureScope(name: string, closure: ClosureExpression, doc: string[], at: Origin, ctx: Context): ScopeStep {
@@ -966,11 +1080,10 @@ function lowerArm(arm: ArmExpression, ctx: Context): Flow {
 function lowerArmRef(name: string, span: Span, ctx: Context): Flow {
   const closure = ctx.scope.get(name)?.closure;
   if (closure !== undefined) return lowerBody(closure.body, { ...ctx, scope: new Map(ctx.scope) });
-  if (ctx.index.functions.has(name)) {
-    ctx.index.calledQueue.push(name);
-    const calls = ctx.index.processIds.get(name);
+  const declared = functionNamed(name, ctx.index);
+  if (declared !== undefined) {
     const at = origin(ctx.index, span);
-    return [{ kind: 'task', task: 'call', look: 'plain', name, doc: [at.source], touches: [], at, ...(calls === undefined ? {} : { calls }) }];
+    return [{ kind: 'task', task: 'call', look: 'plain', name, doc: [at.source], touches: [], at, ...calling(declared, ctx) }];
   }
   return [unmapped(`function value \`${name}\``, span, ctx)];
 }
@@ -1041,7 +1154,7 @@ function closed(flow: Flow, name: string): Flow {
 }
 
 function unmapped(what: string, span: Span, ctx: Context): TaskStep {
-  ctx.index.warnings.push(`line ${span.start.line}: no BPMN mapping yet for ${what}; drawn as an "Unmapped" task`);
+  ctx.index.warnings.push(`${lineOf(ctx.index, span)}: no BPMN mapping yet for ${what}; drawn as an "Unmapped" task`);
   const at = origin(ctx.index, span);
   return { kind: 'task', task: 'unmapped', look: 'plain', name: `Unmapped: ${what}`, doc: [at.source], touches: [], at };
 }
@@ -1051,16 +1164,23 @@ function warner(index: ProgramIndex): (message: string) => void {
 }
 
 function origin(index: ProgramIndex, span: Span): Origin {
-  return { lines: { start: span.start.line, end: span.end.line }, source: sourceOf(index, span) };
+  return { lines: { start: span.start.line, end: span.end.line }, source: sourceOf(index, span), ...fileOf(index) };
 }
 
 /** Steps drawn from expressions inside a statement: where those expressions
  *  were written. */
-function originOfSlots(slots: ExprSlot[]): Origin | undefined {
+function originOfSlots(index: ProgramIndex, slots: ExprSlot[]): Origin | undefined {
   const first = slots[0];
   const last = slots.at(-1);
   if (first === undefined || last === undefined) return undefined;
-  return { lines: { start: first.span.start.line, end: last.span.end.line }, source: slots.map((slot) => oneLine(slot.raw)).join('\n') };
+  return { lines: { start: first.span.start.line, end: last.span.end.line }, source: slots.map((slot) => oneLine(slot.raw)).join('\n'), ...fileOf(index) };
+}
+
+const fileOf = (index: ProgramIndex): { file?: string } => (index.path === undefined ? {} : { file: index.path });
+
+/** Where a warning points: a line of an imported file names the file. */
+function lineOf(index: ProgramIndex, span: Span): string {
+  return `${index.path === undefined ? '' : `${index.path} `}line ${span.start.line}`;
 }
 
 /** The source text a span covers. */

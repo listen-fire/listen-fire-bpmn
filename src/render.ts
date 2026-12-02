@@ -8,6 +8,7 @@ import {
   initParser,
   languageVersionDiagnostic,
   parseProgram,
+  type CatalogSnapshot,
   type Diagnostic,
   type LanguageVersion,
   type StoryAnalysis,
@@ -45,6 +46,10 @@ export interface RenderInput {
   analysis: StoryAnalysis;
   /** The pin the program is saved with: the release it was written against. */
   languageVersion: LanguageVersion;
+  /** The snapshot the analysis was made with. Its saved files are where a
+   *  movement imported from another file is read from, to draw it as its own
+   *  process; without it, such a call is drawn as an opaque call. */
+  snapshot?: CatalogSnapshot;
   /** What to call each system, by adapter. Defaults to the first-party names. */
   vocabulary?: Vocabulary;
   /** The file's name, for the documentation. */
@@ -67,11 +72,14 @@ export async function renderProgram(source: string, input: RenderInput): Promise
   }
   await initParser();
   const program = parseProgram(source, { languageVersion: input.languageVersion });
+  const vocabulary = input.vocabulary ?? FIRST_PARTY_VOCABULARY;
   const diagram = lowerProgram({
     program,
     source,
-    analysis: new AnalysisIndex(input.analysis, input.vocabulary ?? FIRST_PARTY_VOCABULARY),
+    analysis: new AnalysisIndex(input.analysis, vocabulary),
     languageVersion: input.languageVersion,
+    vocabulary,
+    ...(input.snapshot === undefined ? {} : { snapshot: input.snapshot }),
     ...(input.fileName === undefined ? {} : { fileName: input.fileName }),
   });
   const { xml, steps } = await renderBpmn(diagram, { exporterVersion: RENDERER_VERSION });

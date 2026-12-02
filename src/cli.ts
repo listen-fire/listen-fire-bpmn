@@ -90,7 +90,7 @@ async function main(): Promise<number> {
     process.stderr.write(`${file}${at}: ${error.message}\n`);
     return 1;
   }
-  const rendering = await renderProgram(source, { analysis, languageVersion: values.pin, vocabulary, fileName: basename(file) });
+  const rendering = await renderProgram(source, { analysis, languageVersion: values.pin, vocabulary, snapshot, fileName: basename(file) });
   if (!rendering.ok) {
     for (const diagnostic of rendering.diagnostics) process.stderr.write(`${describe(file, diagnostic)}\n`);
     process.stderr.write('not drawn: only a program that checks under its pin is drawn\n');

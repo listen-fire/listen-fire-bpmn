@@ -26,7 +26,7 @@ import { renderProgram } from '@listen-fire/bpmn';
 
 await initParser();
 const analysis = storyAnalysisInRust(source, catalogSnapshot, { languageVersion: pin });
-const rendering = await renderProgram(source, { analysis, languageVersion: pin, vocabulary });
+const rendering = await renderProgram(source, { analysis, languageVersion: pin, vocabulary, snapshot: catalogSnapshot });
 if (rendering.ok) show(rendering.xml, rendering.steps);
 else report(rendering.diagnostics);
 ```
@@ -34,6 +34,12 @@ else report(rendering.diagnostics);
 - `analysis` is the checker's story analysis of the source.
 - `languageVersion` is the pin the program is saved with. A pin of another
   compatibility key is refused by name, as a diagnostic.
+- `snapshot` is the catalog snapshot the analysis was made with. A movement
+  imported from another file is read from its saved `files`, checked under
+  the same pin, and drawn as its own process, which the call activity calls,
+  exactly as a movement of the same file is. Its systems join the diagram's,
+  one pool per system. Without the snapshot, or when it lacks the file, the
+  call is drawn with no process, and a warning names the file.
 - `vocabulary` names each connected system, keyed by its adapter:
   `{ attio: { name: 'Attio', icon: 'https://…/attio.svg' } }`. Without it,
   the first-party modules' names are used. A system with no words is named
@@ -54,8 +60,9 @@ else report(rendering.diagnostics);
   inbound address the host provisioned for an adapter.
 - `steps` is a fact sheet per step drawn from a statement, keyed by the
   element's `id` in the XML: its kind, title, result, lines, the statement as
-  written, its one system, and a write's field lines (`sets`, with each line's
-  mode), an extraction's fields (`extracts`) or a decision's conditions
+  written, the import path of the file it was written in (`file`, absent for
+  the program's own), its one system, and a write's field lines (`sets`, with
+  each line's mode), an extraction's fields (`extracts`) or a decision's conditions
   (`branches`). A host shows a selected step's fields from it. Synthetic
   elements ("Done", an arm's box) have none.
 - A program whose check has an error gets `{ ok: false, diagnostics }`, and

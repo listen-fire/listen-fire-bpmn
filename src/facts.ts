@@ -16,6 +16,9 @@ export interface StepFacts {
   /** The name the program binds the step's result to. */
   result?: string;
   lines: { start: number; end: number };
+  /** The import path of the file the step was written in; absent for the
+   *  program's own file. */
+  file?: string;
   /** The statement as written. */
   source: string;
   /** The one system the step reads or writes, when it reaches exactly one. */
@@ -50,6 +53,7 @@ export function factsOf(input: FactsInput): StepFacts {
     title: input.title,
     ...(input.result === undefined ? {} : { result: input.result }),
     lines: input.at.lines,
+    ...(input.at.file === undefined ? {} : { file: input.at.file }),
     source: input.at.source,
     ...(systems.size === 1 && system !== undefined ? { system: { name: system.display, ...(system.icon === undefined ? {} : { icon: system.icon }) } } : {}),
     ...(input.sets === undefined ? {} : { sets: input.sets }),

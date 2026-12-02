@@ -16,6 +16,12 @@ export interface System {
   startPhrase?: string;
 }
 
+/** What makes two systems one pool: files that each connect a system name
+ *  their bindings for themselves, so the binding alone cannot say. */
+export function systemKey(system: System): string {
+  return `${system.adapter}\u0000${system.display}`;
+}
+
 /** A step's reach into a connected system, drawn as a message flow labelled
  *  "reads Channels" or "writes Messages". */
 export interface Touch {
@@ -36,6 +42,9 @@ export type TaskKind = 'service' | 'user' | 'call' | 'unmapped';
 export interface Origin {
   lines: { start: number; end: number };
   source: string;
+  /** The import path of the file it was written in; absent for the
+   *  program's own file. */
+  file?: string;
 }
 
 /** How a write's field line lands: `:`, `?:`, `+:`, `+?:`. */

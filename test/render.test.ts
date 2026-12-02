@@ -356,3 +356,170 @@ describe('data shaping', () => {
     expect(loops).not.toContain('collected into lines');
   });
 });
+
+// Libraries a program imports, as a catalog snapshot carries saved files: by
+// import path. `Upsert Deal` writes Attio, then calls a helper of its own
+// file and a movement it imports in turn.
+const DEALS = `import { Notify } from "lib/common"
+crm = connect \`@lf/attio\` using acme_main
+
+function Tidy(name: <text>) {
+  found = only(crm-[c:Companies WHERE c.Name == name]->)
+  if (found == null) { fail("no company named \${name}") }
+}
+
+export function \`Upsert Deal\`(name: <text>) {
+  write crm-[:Companies]-> { Name: name }
+  Tidy(name)
+  Notify(name)
+}
+`;
+
+const COMMON = `chat = connect \`@lf/slack\` using team_workspace
+
+export function Notify(name: <text>) {
+  ch = only(chat-[c:Channels WHERE c.Name == "deals"]->)
+  if (ch != null) { write ch-[:Messages]-> { Message: "\${name} upserted" } }
+}
+`;
+
+const LIBRARIES = { 'lib/deals': { source: DEALS }, 'lib/common': { source: COMMON } };
+
+async function withLibraries(files: CatalogSnapshot['files'] = LIBRARIES): Promise<CatalogSnapshot> {
+  return { ...(await snapshot('handbook')), files };
+}
+
+/** Renders `source` checked against the handbook catalog and the libraries;
+ *  the renderer is handed `drawWith` as its snapshot. */
+async function renderImporting(source: string, drawWith: CatalogSnapshot | undefined) {
+  await initParser();
+  const analysis = storyAnalysisInRust(source, await withLibraries(), { languageVersion: PIN });
+  const rendering = await renderProgram(source, { analysis, languageVersion: PIN, fileName: 'root.mvt', ...(drawWith === undefined ? {} : { snapshot: drawWith }) });
+  if (!rendering.ok) throw new Error(`does not check: ${JSON.stringify(rendering.diagnostics)}`);
+  return { ...rendering, reading: await readBack(rendering.xml) };
+}
+
+const processesIn = (xml: string) =>
+  [...xml.matchAll(/<bpmn:process id="([^"]+)" name="([^"]+)"[^>]*>([\s\S]*?)<\/bpmn:process>/g)].map(([, id, name, body]) => ({ id, name, body: body ?? '' }));
+
+const callsIn = (xml: string) =>
+  [...xml.matchAll(/<bpmn:callActivity id="[^"]+" name="([^"]+)"(?: calledElement="([^"]+)")?/g)].map(([, name, calledElement]) => ({ name, calledElement }));
+
+const lineOf = (source: string, text: string) => source.split('\n').findIndex((line) => line.includes(text)) + 1;
+
+describe('imported movements', () => {
+  it('draws an imported movement as its own process, called like a local one', async () => {
+    const root = `import { \`Upsert Deal\` } from "lib/deals"
+
+function Go(run: <manual-[:Invocations]->>) {
+  \`Upsert Deal\`(run.Text)
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+    const { xml, steps, warnings, reading } = await renderImporting(root, await withLibraries());
+    expect(warnings).toEqual([]);
+    expect(reading.orphans).toEqual([]);
+    expect(reading.overlaps).toEqual([]);
+    const upsert = processesIn(xml).find((process) => process.name === 'Upsert Deal');
+    expect(upsert).toBeDefined();
+    expect(callsIn(xml)).toContainEqual({ name: 'Upsert Deal', calledElement: upsert?.id });
+    const write = steps.find((step) => step.kind === 'write' && step.source.startsWith('write crm-[:Companies]->'));
+    const line = lineOf(DEALS, 'write crm-[:Companies]->');
+    expect(write).toMatchObject({ file: 'lib/deals', lines: { start: line, end: line } });
+    expect(upsert?.body).toContain(`id="${write?.id}"`);
+    expect(steps.find((step) => step.title === 'Upsert Deal')).not.toHaveProperty('file');
+    // The root connects nothing: the library's own connection is its pool.
+    expect(reading.messageFlows).toContainEqual({ name: 'writes Companies', from: 'Write Attio Companies', to: 'Attio' });
+  });
+
+  it('follows an alias, and a movement the library calls in turn', async () => {
+    const root = `import { \`Upsert Deal\` as upsert } from "lib/deals"
+
+function Go(run: <manual-[:Invocations]->>) {
+  upsert(run.Text)
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+    const { xml, warnings } = await renderImporting(root, await withLibraries());
+    expect(warnings).toEqual([]);
+    const processes = processesIn(xml);
+    const id = (name: string) => processes.find((process) => process.name === name)?.id;
+    expect(processes.map((process) => process.name)).toEqual(['Go', 'Upsert Deal', 'Tidy', 'Notify']);
+    expect(new Set(processes.map((process) => process.id)).size).toBe(4);
+    expect(callsIn(xml)).toEqual([
+      { name: 'upsert', calledElement: id('Upsert Deal') },
+      { name: 'Tidy', calledElement: id('Tidy') },
+      { name: 'Notify', calledElement: id('Notify') },
+    ]);
+    expect(xml).toContain('Function `Notify` in lib/common');
+  });
+
+  it('draws the call inside a map, as Morning Recap does', async () => {
+    const root = `import { \`Upsert Deal\` as upsert } from "lib/deals"
+
+function Go(run: <manual-[:Invocations]->>) {
+  entries = [run.Text]
+  map(entries, (e) => { upsert(e) }, { concurrency: 4, onError: "warn" })
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+    const { xml, reading } = await renderImporting(root, await withLibraries());
+    expect(names(reading, 'bpmn:SubProcess')).toEqual(['For each entries (up to 4 at once, failures skipped)']);
+    const go = processesIn(xml).find((process) => process.name === 'Go');
+    const upsert = processesIn(xml).find((process) => process.name === 'Upsert Deal');
+    const loop = /<bpmn:subProcess[\s\S]*?<\/bpmn:subProcess>/.exec(go?.body ?? '')?.[0] ?? '';
+    expect(callsIn(loop)).toEqual([{ name: 'upsert', calledElement: upsert?.id }]);
+  });
+
+  it('keeps two movements of one name apart', async () => {
+    const root = `import { \`Upsert Deal\` } from "lib/deals"
+chat = connect \`@lf/slack\` using team_workspace
+
+function Notify(name: <text>) {
+  ch = only(chat-[c:Channels WHERE c.Name == "general"]->)
+  if (ch != null) { write ch-[:Messages]-> { Message: "\${name} arrived" } }
+}
+
+function Go(run: <manual-[:Invocations]->>) {
+  Notify(run.Text)
+  \`Upsert Deal\`(run.Text)
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+    const { xml, reading, warnings } = await renderImporting(root, await withLibraries());
+    expect(warnings).toEqual([]);
+    const notifies = processesIn(xml).filter((process) => process.name === 'Notify');
+    expect(notifies).toHaveLength(2);
+    expect(notifies[0]?.id).not.toBe(notifies[1]?.id);
+    expect(notifies.map((process) => process.body.includes('"general"'))).toEqual([true, false]);
+    // One pool per system, though root and library each connect Slack.
+    expect(reading.participants.filter((name) => name === 'Slack')).toHaveLength(1);
+  });
+
+  it('draws an opaque call, and says so, when the snapshot lacks the file', async () => {
+    const root = `import { \`Upsert Deal\` } from "lib/deals"
+
+function Go(run: <manual-[:Invocations]->>) {
+  \`Upsert Deal\`(run.Text)
+  \`Upsert Deal\`(run.Text)
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+    for (const drawWith of [undefined, await withLibraries({ 'lib/common': { source: COMMON } })]) {
+      const { xml, warnings, reading } = await renderImporting(root, drawWith);
+      expect(callsIn(xml)).toEqual([
+        { name: 'Upsert Deal', calledElement: undefined },
+        { name: 'Upsert Deal', calledElement: undefined },
+      ]);
+      expect(processesIn(xml).map((process) => process.name)).toEqual(['Go']);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('lib/deals');
+      expect(reading.orphans).toEqual([]);
+    }
+  });
+});

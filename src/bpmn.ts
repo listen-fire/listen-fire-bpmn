@@ -15,6 +15,7 @@ import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 
 import {
   flowEnds,
+  systemKey,
   unreachable,
   withResult,
   type AllStep,
@@ -186,19 +187,19 @@ class Writer {
     // Each system pool leaves room above it for the labels of the flows into it.
     const flowLabels = this.touches.map(({ element, touch }) => ({ element, touch, text: flowName(touch), size: externalLabelSize(flowName(touch)) }));
     const systemPools = new Map<string, { participant: ModdleElement; rect: Rect }>();
-    const used = diagram.systems.filter((system) => this.touches.some(({ touch }) => touch.system.binding === system.binding));
+    const used = diagram.systems.filter((system) => this.touches.some(({ touch }) => systemKey(touch.system) === systemKey(system)));
     for (const [position, system] of used.entries()) {
-      const tallest = Math.max(0, ...flowLabels.filter(({ touch }) => touch.system.binding === system.binding).map(({ size }) => size.height));
+      const tallest = Math.max(0, ...flowLabels.filter(({ touch }) => systemKey(touch.system) === systemKey(system)).map(({ size }) => size.height));
       y += Math.max(position === 0 ? POOL_GAP : SYSTEM_POOL_GAP, tallest + 10);
       const rect = { x: 0, y, width: poolWidth, height: SYSTEM_POOL_HEIGHT };
       const participant = this.systemParticipant(system, `${system.display}`, `Connected system: \`${system.binding}\`, a connection of ${system.adapter}. Drawn as a black box.`);
       participants.push(participant);
       this.shape(participant, rect, 'system', { isHorizontal: true });
-      systemPools.set(system.binding, { participant, rect });
+      systemPools.set(systemKey(system), { participant, rect });
       y += SYSTEM_POOL_HEIGHT;
     }
     for (const system of diagram.systems) {
-      if (systemPools.has(system.binding)) continue;
+      if (systemPools.has(systemKey(system))) continue;
       // A connection nothing reads or writes still belongs to the "what can it touch" view.
       y += SYSTEM_POOL_GAP;
       const participant = this.systemParticipant(system, `${system.display} (connected, unused)`, `Connected system: \`${system.binding}\`, a connection of ${system.adapter}. No step reads or writes it.`);
@@ -211,7 +212,7 @@ class Writer {
     const perElement = new Map<ModdleElement, number>();
     const columns: Rect[] = [];
     for (const { element, touch, text, size } of flowLabels) {
-      const pool = systemPools.get(touch.system.binding);
+      const pool = systemPools.get(systemKey(touch.system));
       const rect = this.bounds.get(element);
       if (pool === undefined || rect === undefined) continue;
       const nth = perElement.get(element) ?? 0;
