@@ -282,6 +282,17 @@ describe('the step facts', () => {
     expect(steps.find((s) => s.kind === 'decision')).toMatchObject({ branches: ['company == null'] });
   });
 
+  it('lists the folded values a step uses, by name and source', async () => {
+    const { steps } = await render('shaping_loops');
+    const post = steps.find((s) => s.kind === 'write' && s.source.includes('Mentions:'));
+    expect(post?.uses).toEqual([
+      { name: 'lines', source: expect.stringMatching(/^lines = map\(gh-\[n:Notifications/) },
+      { name: 'tags', source: expect.stringMatching(/^tags = map\(lines/) },
+    ]);
+    expect(steps.find((s) => s.kind === 'decision')).not.toHaveProperty('uses');
+    expect(steps.filter((s) => s.uses === undefined).length).toBeGreaterThan(0);
+  });
+
   it('reads each field operator into its mode', async () => {
     const { steps } = await render('field_modes');
     expect(steps.find((s) => s.kind === 'write')?.sets?.map((f) => f.mode)).toEqual(['replace', 'fill', 'append', 'append-missing']);

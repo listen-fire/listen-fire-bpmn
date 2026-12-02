@@ -3,7 +3,7 @@
 // documentation text. Every value is the program's own text or the analysis's
 // own fact, keyed by the id the element carries in the XML.
 
-import type { FieldMode, FieldSet, Look, Origin, Touch } from './flow.js';
+import type { FieldMode, FieldSet, Look, Origin, Touch, Use } from './flow.js';
 
 export type { FieldMode };
 
@@ -22,6 +22,8 @@ export interface StepFacts {
   system?: { name: string; icon?: string };
   sets?: FieldSet[];
   extracts?: Array<{ field: string; type?: string }>;
+  /** The shaped values the step reads, with the statements that built them. */
+  uses?: Use[];
   /** A decision's conditions, as written. */
   branches?: string[];
 }
@@ -35,6 +37,7 @@ export interface FactsInput {
   touches: readonly Touch[];
   sets?: FieldSet[];
   extracts?: Array<{ field: string; type?: string }>;
+  uses?: Use[];
   branches?: string[];
 }
 
@@ -51,6 +54,7 @@ export function factsOf(input: FactsInput): StepFacts {
     ...(systems.size === 1 && system !== undefined ? { system: { name: system.display, ...(system.icon === undefined ? {} : { icon: system.icon }) } } : {}),
     ...(input.sets === undefined ? {} : { sets: input.sets }),
     ...(input.extracts === undefined ? {} : { extracts: input.extracts }),
+    ...(input.uses === undefined ? {} : { uses: input.uses }),
     ...(input.branches === undefined ? {} : { branches: input.branches }),
   };
 }

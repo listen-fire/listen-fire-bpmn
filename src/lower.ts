@@ -55,6 +55,7 @@ import {
   type System,
   type TaskStep,
   type Touch,
+  type Use,
   type WaitStep,
 } from './flow.js';
 import { conditionLabel, joinWords, oneLine, shorten, templateLabel } from './labels.js';
@@ -392,7 +393,8 @@ function effectsOf(slots: ExprSlot[], ctx: Context, options: EffectOptions): Tas
   const reads = ctx.index.analysis.readsWithin(slots.map((slot) => slot.span));
   if (reads.length > 0) {
     const doc = statement !== undefined ? [statement] : slots.map((slot) => oneLine(slot.raw));
-    steps.push(readTask(reads, [...doc, ...usesOf(facts, ctx)], at));
+    const uses = usesOf(facts, ctx);
+    steps.push({ ...readTask(reads, [...doc, ...whereLines(uses)], at), ...usesMember(uses) });
   }
   for (const prompt of facts.aiPrompts) {
     steps.push({
@@ -436,14 +438,20 @@ function readTask(reads: Read[], doc: string[], at: Origin | undefined): TaskSte
 }
 
 /** The folded assignments a step reads, shown in its documentation. */
-function usesOf(facts: ExpressionFacts, ctx: Context): string[] {
-  const lines: string[] = [];
+function usesOf(facts: ExpressionFacts, ctx: Context): Use[] {
+  const uses: Use[] = [];
   for (const name of facts.names) {
     const folded = ctx.scope.get(name)?.folded;
-    if (folded !== undefined) lines.push(`where ${oneLine(folded)}`);
+    if (folded !== undefined) uses.push({ name, source: oneLine(folded) });
   }
-  return lines;
+  return uses;
 }
+
+const whereLines = (uses: Use[]): string[] => uses.map((use) => `where ${use.source}`);
+
+/** A step carries `uses` only when it has some, as the fact sheet leaves out
+ *  what a step does not have. */
+const usesMember = (uses: Use[]): { uses?: Use[] } => (uses.length === 0 ? {} : { uses });
 
 function factsOfSlots(slots: ExprSlot[], ctx: Context): ExpressionFacts {
   const facts = emptyFacts();
@@ -461,7 +469,8 @@ function lowerWrite(write: WriteExpression, binding: string | undefined, ctx: Co
   const edge = recorded?.parents.at(-1)?.edge;
   const record = recorded?.target?.recordType;
   const at = origin(ctx.index, write.span);
-  const doc = [at.source, ...usesOf(factsOfSlots(slots, ctx), ctx)];
+  const uses = usesOf(factsOfSlots(slots, ctx), ctx);
+  const doc = [at.source, ...whereLines(uses)];
   const what = edge ?? record ?? 'records';
   const sets = setsOf(write);
   const touches: Touch[] = system === undefined ? [] : [{ system, direction: 'write', what }];
@@ -469,13 +478,13 @@ function lowerWrite(write: WriteExpression, binding: string | undefined, ctx: Co
   if (system?.adapter === 'ask') {
     const prompt = write.fields.find((field) => field.name === 'Prompt');
     const asked = prompt === undefined ? what : templateLabel(prompt.value, ctx.index.languageVersion);
-    return [...before, { kind: 'task', task: 'user', look: 'write', name: `Ask: ${shorten(asked, 80)}`, ...result, doc, touches, at, sets }];
+    return [...before, { kind: 'task', task: 'user', look: 'write', name: `Ask: ${shorten(asked, 80)}`, ...result, doc, touches, at, sets, ...usesMember(uses) }];
   }
   const where = system === undefined ? '' : `${system.display} `;
   const name = recorded?.action === 'update' ? `Update ${where}${record ?? nameOfTarget(write)}` : `Write ${where}${what}`;
   // A write onto records this run built reaches no system.
   const look = system === undefined ? 'plain' : 'write';
-  return [...before, { kind: 'task', task: 'service', look, name, ...result, doc, touches, at, sets }];
+  return [...before, { kind: 'task', task: 'service', look, name, ...result, doc, touches, at, sets, ...usesMember(uses) }];
 }
 
 /** The field lines and spreads, in the order written. */
@@ -653,22 +662,23 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
   }
   const before = [...effectsOf(slots, ctx, {}), ...argSteps];
   const at = origin(ctx.index, span);
-  const doc = [at.source, ...usesOf(factsOfSlots(slots, ctx), ctx)];
+  const uses = usesOf(factsOfSlots(slots, ctx), ctx);
+  const doc = [at.source, ...whereLines(uses)];
   const result = binding === undefined ? {} : { result: binding };
   if (declared) {
     ctx.index.calledQueue.push(call.callee);
     const calls = ctx.index.processIds.get(call.callee);
-    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...(calls === undefined ? {} : { calls }) }];
+    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...(calls === undefined ? {} : { calls }), ...usesMember(uses) }];
   }
-  if (local !== undefined) return [...before, closureScope(call.callee, local, doc, at, ctx)];
+  if (local !== undefined) return [...before, { ...closureScope(call.callee, local, doc, at, ctx), ...usesMember(uses) }];
   if (callee?.kind === 'plugin') {
-    return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [], at }];
+    return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [], at, ...usesMember(uses) }];
   }
   // A function imported from another file: its own diagram draws it.
-  return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at }];
+  return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...usesMember(uses) }];
 }
 
-function closureScope(name: string, closure: ClosureExpression, doc: string[], at: Origin, ctx: Context): Step {
+function closureScope(name: string, closure: ClosureExpression, doc: string[], at: Origin, ctx: Context): ScopeStep {
   const flow = closed(lowerBody(closure.body, { ...ctx, scope: new Map(ctx.scope), returns: 'none' }), 'Done');
   return { kind: 'scope', name, doc, touches: [], flow, at };
 }
@@ -835,7 +845,7 @@ function lowerIf(statement: IfStatement, ctx: Context): Step[] {
         flow: branch(arm.body),
       })),
       ...(statement.elseArm === undefined ? {} : { otherwise: branch(statement.elseArm.body) }),
-      doc: usesOf(factsOfSlots(conditions, ctx), ctx),
+      doc: whereLines(usesOf(factsOfSlots(conditions, ctx), ctx)),
       ...(conditions[0] === undefined ? {} : { at: origin(ctx.index, conditions[0].span) }),
     },
   ];

@@ -525,6 +525,7 @@ class Writer {
         touches: step.touches,
         ...(step.sets === undefined ? {} : { sets: step.sets }),
         ...(step.extracts === undefined ? {} : { extracts: step.extracts }),
+        ...(step.uses === undefined ? {} : { uses: step.uses }),
       });
       return element;
     });
@@ -559,7 +560,7 @@ class Writer {
         { label },
       );
       for (const touch of step.touches) this.touches.push({ element, touch });
-      this.record(element, fed ? 'read' : 'plain', { title: step.name, ...(step.result === undefined ? {} : { result: step.result }), at: step.at, touches: step.touches });
+      this.record(element, fed ? 'read' : 'plain', { title: step.name, ...(step.result === undefined ? {} : { result: step.result }), at: step.at, touches: step.touches, ...(step.uses === undefined ? {} : { uses: step.uses }) });
       return element;
     });
   }
@@ -735,7 +736,7 @@ class Writer {
         { extra: { isExpanded: true } },
       );
       for (const touch of step.touches) this.touches.push({ element, touch });
-      this.record(element, 'plain', { title: step.name, ...(step.result === undefined ? {} : { result: step.result }), at: step.at, touches: step.touches });
+      this.record(element, 'plain', { title: step.name, ...(step.result === undefined ? {} : { result: step.result }), at: step.at, touches: step.touches, ...(step.uses === undefined ? {} : { uses: step.uses }) });
       inner.place({ flowElements }, rect.x + SCOPE_PAD, rect.y + top, []);
       return element;
     });

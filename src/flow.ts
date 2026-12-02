@@ -50,6 +50,13 @@ export interface FieldSet {
   from?: string;
 }
 
+/** A shaped value a step reads, whose own statement is not drawn. */
+export interface Use {
+  name: string;
+  /** The folded assignment as the program writes it. */
+  source: string;
+}
+
 export interface TaskStep {
   kind: 'task';
   task: TaskKind;
@@ -66,6 +73,7 @@ export interface TaskStep {
   sets?: FieldSet[];
   /** An AI extraction's fields, with their types as written. */
   extracts?: Array<{ field: string; type?: string }>;
+  uses?: Use[];
 }
 
 export type Trigger =
@@ -82,6 +90,7 @@ export interface WaitStep {
   /** The system whose arrival ends the wait, when there is one. */
   touches: Touch[];
   at?: Origin;
+  uses?: Use[];
 }
 
 export interface EndStep {
@@ -140,6 +149,7 @@ export interface ScopeStep {
   repeat?: { sequential: boolean };
   flow: Flow;
   at?: Origin;
+  uses?: Use[];
 }
 
 export type Step = TaskStep | WaitStep | EndStep | ChoiceStep | AllStep | FirstEventStep | ScopeStep;
