@@ -355,6 +355,42 @@ describe('data shaping', () => {
     expect(loops).not.toContain('collected into tags');
     expect(loops).not.toContain('collected into lines');
   });
+
+  // Morning Recap's own line: `high_lines = map(coalesce(hs-[h:Signals …]->, []), (h) => { return "…" }, { concurrency: 8 })`.
+  const recapping = (walk: string, body: string) => `gh = connect \`@lf/github\` using my_github
+chat = connect \`@lf/slack\` using team_workspace
+
+function Go(run: <manual-[:Invocations]->>) {
+  ${walk.startsWith('hs') ? 'hs = only(chat-[c:Channels WHERE c.Name == "dealflow"]->)\n  if (hs == null) { fail("no #dealflow channel") }\n  ' : ''}high_lines = map(coalesce(${walk}, []), (h) => {
+    ${body}
+  }, { concurrency: 8 })
+  ch = only(chat-[c:Channels WHERE c.Name == "general"]->)
+  if (ch == null) { fail("no #general channel") }
+  write ch-[:Messages]-> { Message: "\${Text.join(high_lines, "\\n")}" }
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+
+  it.each([
+    ['a connection', 'gh-[h:Notifications WHERE h.Reason == "mention" ORDER BY h.`Updated At` DESC]->', 'h.Title', 'GitHub', 'Read GitHub Notifications'],
+    ['a record bound by only(…)', 'hs-[h:Messages ORDER BY h.Timestamp ASC]->', 'h.Message', 'Slack', 'Read Slack Messages'],
+  ])('draws the read of a coalesce(…) source rooted at %s, with the result, when the loop only reshapes', async (_, walk, field, system, read) => {
+    const { reading, steps } = await renderImporting(recapping(walk, `return "[High] \${${field}}"`), undefined);
+    expect(steps.find((step) => step.title === read)).toMatchObject({ kind: 'read', result: 'high_lines' });
+    expect(names(reading, 'bpmn:SubProcess')).toEqual([]);
+    expect(reading.participants).toContain(system);
+    expect(reading.participants).not.toContain(`${system} (connected, unused)`);
+  });
+
+  it('keeps a coalesce(…) source and its settings when the loop is kept', async () => {
+    const { reading, steps } = await renderImporting(
+      recapping('gh-[h:Notifications WHERE h.Reason == "mention" ORDER BY h.`Updated At` DESC]->', 'if (h.Title == "") { fail("untitled") }\n    return "[High] ${h.Title}"'),
+      undefined,
+    );
+    expect(steps.find((step) => step.title === 'Read GitHub Notifications')).toMatchObject({ kind: 'read' });
+    expect(names(reading, 'bpmn:SubProcess')).toEqual([expect.stringMatching(/^For each .* \(up to 8 at once\)\n→ high_lines$/)]);
+  });
 });
 
 // Libraries a program imports, as a catalog snapshot carries saved files: by

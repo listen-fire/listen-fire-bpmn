@@ -16,6 +16,7 @@ import {
   writtenArms,
   type ArmExpression,
   type AwaitExpression,
+  type CallArg,
   type CallStatement,
   type CatalogSnapshot,
   type ClosureExpression,
@@ -811,20 +812,41 @@ function closureScope(name: string, closure: ClosureExpression, doc: string[], a
 }
 
 /** `map(xs, (x) => { … })` written as a call: its source, function and
- *  settings, as the collection form holds them. */
+ *  settings, as the collection form holds them. The source is the first
+ *  value argument whatever its form (`coalesce(walk, [])` is a call), so the
+ *  settings record after it is never taken for it. */
 function collectionOfCall(call: CallStatement): CollectionOpExpression | undefined {
   const op = call.callee.toLowerCase();
   if (!isCollectionOp(op)) return undefined;
-  let source: ExprSlot | undefined;
   let fn: ArmExpression | undefined;
-  let config: ExprSlot | undefined;
+  const values: CallArg[] = [];
   for (const arg of call.args) {
     if (arg.kind === 'closure') fn = { kind: 'closure', closure: arg.closure, span: arg.closure.span };
-    else if (arg.kind === 'expr' && source === undefined) source = arg.expr;
-    else if (arg.kind === 'expr' && arg.expr.raw.trim().startsWith('{')) config = arg.expr;
+    else if (arg.kind !== 'type') values.push(arg);
   }
+  const [first, ...rest] = values;
+  const source = first === undefined ? undefined : slotOfArgument(first);
   if (source === undefined || fn === undefined) return undefined;
+  const config = rest.map(slotOfArgument).find((slot) => slot?.raw.trim().startsWith('{') === true);
   return { op, source, fn, ...(config === undefined ? {} : { config }), span: call.span };
+}
+
+/** An argument read as one expression: a positional call of a built-in
+ *  carries that reading; a node or a write has none. */
+function slotOfArgument(arg: CallArg): ExprSlot | undefined {
+  switch (arg.kind) {
+    case 'expr':
+      return arg.expr;
+    case 'call':
+      return arg.call.expression;
+    case 'write':
+    case 'node':
+    case 'closure':
+    case 'type':
+      return undefined;
+    default:
+      return unreachable(arg);
+  }
 }
 
 function isCollectionOp(op: string): op is CollectionOpExpression['op'] {
@@ -899,9 +921,10 @@ function lowerCollection(collection: CollectionOpExpression, binding: string | u
   }
   if (flow.length === 0 || reshapesOnly(flow)) {
     // The source's read is the work the reader needs; the loop only builds a
-    // value from it, so the read carries the loop's result.
+    // value from it, so the read carries the loop's result, unless that step
+    // already names a result of its own.
     const producer = before.at(-1);
-    if (producer !== undefined && binding !== undefined) producer.result = binding;
+    if (producer !== undefined && producer.result === undefined && binding !== undefined) producer.result = binding;
     fold(binding, span, ctx);
     return before;
   }
