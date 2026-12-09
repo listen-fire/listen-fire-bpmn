@@ -65,7 +65,8 @@ else report(rendering.diagnostics);
   written, the import path of the file it was written in (`file`, absent for
   the program's own), its one system, and a write's field lines (`sets`, with
   each line's mode), an extraction's fields (`extracts`) or a decision's
-  conditions (`branches`). A host shows a selected step's fields from it.
+  conditions (`branches`), or a fire's function and arguments (`fires`, with
+  a sentence saying the new run starts and this one does not wait). A host shows a selected step's fields from it.
   Synthetic elements ("Done", an arm's box) have none.
 - A step's `uses` lists the values it reads whose own statements are not
   drawn, such as a list built by a loop that only reshapes records. Each
@@ -142,7 +143,8 @@ styleDiagram(viewer);
 
 ## What it draws
 
-One pool per function a listen fires, and one per function those call.
+One pool per function a listen fires, and one per function those call or
+`fire`.
 Below them, one pool per connected system, with message flows from every
 step that reads or writes it. A system the program's own file connects
 gets a pool even when no step uses it, marked unused. A file it imports adds
@@ -172,7 +174,17 @@ only the systems its drawn steps use.
 | `all(f, g)` | parallel split and join |
 | a call to a function declared in the file | call activity, and that function's own pool |
 | a call to a plugin | service task "Run plugin …" |
+| `fire Decide(x)` | message intermediate throw event "Fire Decide"; the run carries straight on. The fired function is its own pool, and a message flow "starts a run" joins them |
 | expressions and plain assignments | no node: folded into the documentation of the step that uses them |
+
+A function reached only by a `fire` starts with a message start event,
+"Fired", which the message flow ends on. One that a listen starts or another
+function calls keeps that start, and the flow ends on its pool's border. A
+function is drawn once however many fires, calls and listens reach it, with
+one message flow per fire. A `fire` counts as work, so a loop or function
+whose only effect is a fire is drawn. A fire of a movement of an imported file
+is drawn as an import is: with its own pool when the snapshot holds the file,
+otherwise as the throw event alone, with a warning.
 
 Anything else is drawn as a task named "Unmapped: <what it is>" and warned
 about; nothing is dropped silently.
