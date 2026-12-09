@@ -1,0 +1,18 @@
+function Fan(run: <manual-[:Invocations]->>) {
+  map(["a", "b"], (x) => {
+    fire Work(x)
+  })
+}
+
+function Reshape(run: <manual-[:Invocations]->>) {
+  map(["a", "b"], (x) => {
+    y = x
+  })
+}
+
+function Work(text: <text>) {
+  await sleep(1d)
+}
+
+listen to manual-[:Invocations]-> fire Fan
+listen to manual-[:Invocations]-> fire Reshape

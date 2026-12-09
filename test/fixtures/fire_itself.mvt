@@ -1,0 +1,6 @@
+function Poll(run: <manual-[:Invocations]->>) {
+  await sleep(1h)
+  fire Poll(run)
+}
+
+listen to manual-[:Invocations]-> fire Poll

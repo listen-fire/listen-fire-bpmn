@@ -1,0 +1,14 @@
+function One(run: <manual-[:Invocations]->>) {
+  fire Decide(run.Text)
+}
+
+function Two(run: <manual-[:Invocations]->>) {
+  fire Decide(run.Text)
+}
+
+function Decide(text: <text>) {
+  await sleep(1d)
+}
+
+listen to manual-[:Invocations]-> fire One
+listen to manual-[:Invocations]-> fire Two

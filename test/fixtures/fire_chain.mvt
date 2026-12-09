@@ -1,0 +1,14 @@
+function A(run: <manual-[:Invocations]->>) {
+  fire B(run.Text)
+}
+
+function B(text: <text>) {
+  await sleep(1d)
+  fire C(text)
+}
+
+function C(text: <text>) {
+  await sleep(2d)
+}
+
+listen to manual-[:Invocations]-> fire A

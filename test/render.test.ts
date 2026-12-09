@@ -17,6 +17,7 @@ const CATALOGS: Record<string, string> = {
   batch_approval: 'handbook',
   deal_review: 'handbook',
   field_modes: 'handbook',
+  fire_intake: 'handbook',
   github_triage: 'handbook',
   inbound_intake: 'handbook',
   payment_failed: 'project',

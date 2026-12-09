@@ -1,0 +1,10 @@
+function Intake(run: <manual-[:Invocations]->>) {
+  fire Decide(run.Text)
+  Decide(run.Text)
+}
+
+function Decide(text: <text>) {
+  await sleep(1d)
+}
+
+listen to manual-[:Invocations]-> fire Intake
