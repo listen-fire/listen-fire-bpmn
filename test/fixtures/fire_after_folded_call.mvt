@@ -1,0 +1,10 @@
+function Intake(run: <manual-[:Invocations]->>) {
+  Shape(run.Text)
+  fire Shape(run.Text)
+}
+
+function Shape(text: <text>) {
+  y = text
+}
+
+listen to manual-[:Invocations]-> fire Intake

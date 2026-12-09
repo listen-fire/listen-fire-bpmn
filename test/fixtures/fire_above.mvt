@@ -1,0 +1,15 @@
+function Decide(run: <manual-[:Invocations]->>) {
+  await sleep(1d)
+}
+
+function Intake(run: <manual-[:Invocations]->>) {
+  fire Decide(run)
+}
+
+function Third(run: <manual-[:Invocations]->>) {
+  fire Decide(run)
+}
+
+listen to manual-[:Invocations]-> fire Decide
+listen to manual-[:Invocations]-> fire Intake
+listen to manual-[:Invocations]-> fire Third

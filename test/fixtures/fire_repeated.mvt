@@ -1,0 +1,19 @@
+function A(run: <manual-[:Invocations]->>) {
+  if (run.Text == "x") {
+    fire B(run.Text)
+  } else {
+    fire B(run.Text)
+    fire C(run.Text)
+  }
+  fire B(run.Text)
+}
+
+function B(text: <text>) {
+  await sleep(1d)
+}
+
+function C(text: <text>) {
+  await sleep(2d)
+}
+
+listen to manual-[:Invocations]-> fire A
