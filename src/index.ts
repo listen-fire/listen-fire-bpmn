@@ -12,5 +12,5 @@ export {
   type SystemWords,
   type Vocabulary,
 } from './vocabulary.js';
-export { type FieldMode, type StepFacts } from './facts.js';
-export { type FieldSet, type Look } from './flow.js';
+export { type FieldMode, type FireFacts, type StepFacts } from './facts.js';
+export { type FieldSet, type FireArgument, type Look } from './flow.js';

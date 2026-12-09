@@ -166,14 +166,44 @@ export interface ScopeStep {
   uses?: Use[];
 }
 
-export type Step = TaskStep | WaitStep | EndStep | ChoiceStep | AllStep | FirstEventStep | ScopeStep;
+/** One argument of a fire: the value as written, and the parameter of the
+ *  fired function it lands in (absent past the function's last parameter). */
+export interface FireArgument {
+  value: string;
+  parameter?: string;
+}
+
+/** What a fire's fact sheet and documentation say it does. */
+export const fireNote = (callee: string): string => `Starts a new run of \`${callee}\`; this run carries on without waiting for it.`;
+
+/** `fire Name(…)`: a message throw event. The firing run carries straight on;
+ *  the function it starts is its own process, joined by a message flow. */
+export interface FireStep {
+  kind: 'fire';
+  name: string;
+  /** The function fired, as the program names it. */
+  callee: string;
+  /** The process the fire starts; absent when that function is not drawn
+   *  (an imported file the snapshot does not give), leaving the event alone. */
+  fires?: string;
+  /** The message the throw event and the fired process's start both carry. */
+  message: string;
+  arguments: FireArgument[];
+  doc: string[];
+  at?: Origin;
+  uses?: Use[];
+}
+
+export type Step = TaskStep | WaitStep | EndStep | ChoiceStep | AllStep | FirstEventStep | ScopeStep | FireStep;
 
 export type Flow = Step[];
 
 export type Start =
   | { kind: 'timer'; name: string; result?: string; cycle?: string; doc: string[]; at?: Origin }
   | { kind: 'none'; name: string; result?: string; doc: string[]; at?: Origin }
-  | { kind: 'message'; name: string; result?: string; message: string; touch?: Touch; doc: string[]; at?: Origin };
+  | { kind: 'message'; name: string; result?: string; message: string; touch?: Touch; doc: string[]; at?: Origin }
+  /** A function only ever started by a `fire`: nothing waits for its run. */
+  | { kind: 'fired'; name: string; result?: string; message: string; doc: string[]; at?: Origin };
 
 export interface ProcessFlow {
   id: string;
@@ -207,6 +237,7 @@ export function stepEnds(step: Step): boolean {
     case 'wait':
     case 'firstEvent':
     case 'scope':
+    case 'fire':
       return false;
     default:
       return unreachable(step);
@@ -215,7 +246,7 @@ export function stepEnds(step: Step): boolean {
 
 /** Whether `flow` only reshapes data: it ends, or branches, among paths that
  *  end quietly, and does no work a process reader would map (a read, a write,
- *  a wait, a failure). A loop with such a body adds nothing to the picture. */
+ *  a wait, a failure, a fire). A loop with such a body adds nothing to the picture. */
 export function reshapesOnly(flow: Flow): boolean {
   return flow.every(stepReshapesOnly);
 }
@@ -233,6 +264,7 @@ function stepReshapesOnly(step: Step): boolean {
     case 'task':
     case 'wait':
     case 'firstEvent':
+    case 'fire':
       return false;
     default:
       return unreachable(step);

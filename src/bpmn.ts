@@ -14,6 +14,7 @@
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 
 import {
+  fireNote,
   flowEnds,
   systemKey,
   unreachable,
@@ -22,6 +23,7 @@ import {
   type ChoiceStep,
   type Diagram,
   type EndStep,
+  type FireStep,
   type FirstEventStep,
   type Flow,
   type Look,
@@ -54,6 +56,12 @@ const POOL_PAD = 40;
 const POOL_GAP = 40;
 const SYSTEM_POOL_HEIGHT = 40;
 const SYSTEM_POOL_GAP = 16;
+/** Where a message flow between two pools runs beside the pools, and the
+ *  room each further such flow takes. */
+const MARGIN_LANE = 16;
+const MARGIN_LANE_STEP = 10;
+/** What a message flow between two pools is named. */
+const FIRE_FLOW_NAME = 'starts a run';
 
 
 /** A kind of element, as `lf:kind` names it: a step's look, or a pool. */
@@ -158,6 +166,14 @@ class Writer {
   private readonly touches: Array<{ element: ModdleElement; touch: Touch }> = [];
   /** Every label placed, for routing message flows around them. */
   private readonly labels: Rect[] = [];
+  /** Each `fire` throw event placed, with the pool it sits in. */
+  private readonly fires: Array<{ element: ModdleElement; step: FireStep; pool: number }> = [];
+  /** The "Fired" start event of each pool that has one, by pool position. */
+  private readonly firedStarts = new Map<number, ModdleElement>();
+  /** Each process's position among the pools, by id. */
+  private poolPositions = new Map<string, number>();
+  /** The pool whose blocks are being made: a fire's flow leaves it. */
+  private currentPool = 0;
   /** A fact sheet per element drawn from a statement, in the order placed. */
   readonly steps: StepFacts[] = [];
 
@@ -167,10 +183,15 @@ class Writer {
     const messageFlows: ModdleElement[] = [];
     const collaboration = this.create('bpmn:Collaboration', 'Collaboration', { participants, messageFlows });
 
-    const pools = diagram.processes.map((process) => ({ process, block: this.sequence([this.startsBlock(process.starts), this.flowBlock(process.flow)]) }));
+    this.poolPositions = new Map(diagram.processes.map((process, position) => [process.id, position]));
+    const pools = diagram.processes.map((process, position) => {
+      this.currentPool = position;
+      return { process, block: this.sequence([this.startsBlock(process.starts), this.flowBlock(process.flow)]) };
+    });
     const innerWidth = Math.max(400, ...pools.map(({ block }) => block.width));
     const poolWidth = POOL_LABEL + POOL_PAD + innerWidth + POOL_PAD;
     let y = 0;
+    const poolShapes: Array<{ participant: ModdleElement; rect: Rect }> = [];
     for (const { process, block } of pools) {
       const height = POOL_PAD + block.height + POOL_PAD;
       const element = this.processElement(process);
@@ -178,11 +199,15 @@ class Writer {
       const participant = this.create('bpmn:Participant', 'Participant', { name: process.name, processRef: element });
       kindOf(participant, 'pool');
       participants.push(participant);
-      this.shape(participant, { x: 0, y, width: poolWidth, height }, 'pool', { isHorizontal: true });
+      const poolRect = { x: 0, y, width: poolWidth, height };
+      this.shape(participant, poolRect, 'pool', { isHorizontal: true });
+      poolShapes.push({ participant, rect: poolRect });
       block.place(this.containerOf(element), POOL_LABEL + POOL_PAD, y + POOL_PAD, []);
       y += height + POOL_GAP;
     }
     y -= POOL_GAP;
+
+    this.fireFlows(poolShapes, messageFlows);
 
     // Each system pool leaves room above it for the labels of the flows into it.
     const flowLabels = this.touches.map(({ element, touch }) => ({ element, touch, text: flowName(touch), size: externalLabelSize(flowName(touch)) }));
@@ -249,6 +274,54 @@ class Writer {
     });
     definitions.$attrs['xmlns:lf'] = LF_NAMESPACE;
     return definitions;
+  }
+
+  /** A message flow from each fire's throw event to the pool it starts: the
+   *  fired function's "Fired" start event, or, where the pool starts another
+   *  way, the pool's border. The pools are stacked, so a flow may cross
+   *  several; it runs in the gaps between pools and down a lane beside them,
+   *  and always enters the target from above, where nothing of the target's is. */
+  private fireFlows(pools: Array<{ participant: ModdleElement; rect: Rect }>, messageFlows: ModdleElement[]): void {
+    const poolWidth = pools[0]?.rect.width ?? 0;
+    const obstacles = [...this.bounds.entries()].map(([element, rect]) => ({ element, rect }));
+    const perElement = new Map<ModdleElement, number>();
+    const taken: Rect[] = [];
+    let drawn = 0;
+    for (const { element, step, pool } of this.fires) {
+      const targetPosition = step.fires === undefined ? undefined : this.poolPositions.get(step.fires);
+      const target = targetPosition === undefined ? undefined : pools[targetPosition];
+      const own = pools[pool];
+      const source = this.bounds.get(element);
+      if (targetPosition === undefined || target === undefined || own === undefined || source === undefined) continue;
+      const start = this.firedStarts.get(targetPosition);
+      const goal = start === undefined ? undefined : this.bounds.get(start);
+      const entry = goal === undefined ? { x: POOL_LABEL + POOL_PAD + EVENT.width / 2, y: target.rect.y } : { x: goal.x + goal.width / 2, y: goal.y };
+      const flow = this.create('bpmn:MessageFlow', 'MessageFlow', {
+        name: FIRE_FLOW_NAME,
+        sourceRef: element,
+        targetRef: start ?? target.participant,
+      });
+      messageFlows.push(flow);
+
+      const up = targetPosition < pool;
+      const laneOut = up ? own.rect.y - POOL_GAP / 2 : own.rect.y + own.rect.height + POOL_GAP / 2;
+      const laneIn = target.rect.y - POOL_GAP / 2;
+      const nth = perElement.get(element) ?? 0;
+      perElement.set(element, nth + 1);
+      const blocking = obstacles.filter((obstacle) => obstacle.element !== element && !inside(source, obstacle.rect)).map((obstacle) => obstacle.rect);
+      const out = up ? mirrored(channel(mirror(source), -laneOut, [...blocking, ...this.labels, ...taken].map(mirror), nth)) : channel(source, laneOut, [...blocking, ...this.labels, ...taken], nth);
+      const leaving = out.at(-1)?.x ?? entry.x;
+      const lane = poolWidth + MARGIN_LANE + drawn * MARGIN_LANE_STEP;
+      drawn += 1;
+      const along = laneOut === laneIn ? [] : [{ x: lane, y: laneOut }, { x: lane, y: laneIn }];
+      const points = [...out.slice(0, -1), { x: leaving, y: laneOut }, ...along, { x: entry.x, y: laneIn }, entry];
+      for (const [index, point] of points.entries()) {
+        const next = points[index + 1];
+        if (next !== undefined) taken.push(segmentBox(point, next));
+      }
+      const size = externalLabelSize(FIRE_FLOW_NAME);
+      this.edge(flow, withoutRepeats(points), MESSAGE_FLOW_STROKE, this.flowLabelAt(entry.x, target.rect.y, size, taken));
+    }
   }
 
   /** A message flow's label, just above the pool beside the flow's last
@@ -484,9 +557,39 @@ class Writer {
         return this.firstEventBlock(step);
       case 'scope':
         return this.scopeBlock(step);
+      case 'fire':
+        return this.fireBlock(step);
       default:
         return unreachable(step);
     }
+  }
+
+  /** A message throw event. Its flow to the fired pool leaves from the
+   *  bottom, or the top when that pool is drawn above, so the name goes on
+   *  the other side. */
+  private fireBlock(step: FireStep): Block {
+    const pool = this.currentPool;
+    const target = step.fires === undefined ? undefined : this.poolPositions.get(step.fires);
+    const below = target !== undefined && target >= pool;
+    return this.eventBlock(step.name, below, (container, rect, label) => {
+      const element = this.node(
+        container,
+        'bpmn:IntermediateThrowEvent',
+        { name: step.name, documentation: this.documentation(step.doc), eventDefinitions: [this.eventDefinition({ kind: 'message', message: step.message })] },
+        rect,
+        'plain',
+        { label },
+      );
+      this.fires.push({ element, step, pool });
+      this.record(element, 'plain', {
+        title: step.name,
+        at: step.at,
+        touches: [],
+        fires: { function: step.callee, arguments: step.arguments, note: fireNote(step.callee) },
+        ...(step.uses === undefined ? {} : { uses: step.uses }),
+      });
+      return element;
+    });
   }
 
   private taskBlock(step: TaskStep): Block {
@@ -780,6 +883,7 @@ class Writer {
   private startBlock(start: Start): Block {
     const fed = start.kind === 'message' && start.touch !== undefined;
     const name = withResult(start.name, start.result);
+    const pool = this.currentPool;
     return this.eventBlock(name, fed, (container, rect, label) => {
       const definitions = (() => {
         switch (start.kind) {
@@ -790,6 +894,7 @@ class Writer {
               }),
             ];
           case 'message':
+          case 'fired':
             return [this.eventDefinition({ kind: 'message', message: start.message })];
           case 'none':
             return [];
@@ -805,6 +910,7 @@ class Writer {
         fed ? 'read' : 'plain',
         { label },
       );
+      if (start.kind === 'fired') this.firedStarts.set(pool, element);
       const touches = start.kind === 'message' && start.touch !== undefined ? [start.touch] : [];
       for (const touch of touches) this.touches.push({ element, touch });
       this.record(element, fed ? 'read' : 'plain', { title: start.name, ...(start.result === undefined ? {} : { result: start.result }), at: start.at, touches });
@@ -885,6 +991,16 @@ function channel(rect: Rect, poolTop: number, obstacles: Rect[], nth: number): P
     { x: straight, y: bottom },
     { x: straight, y: poolTop },
   ];
+}
+
+/** `rect` seen upside down, so a path that runs down can serve one that runs up. */
+const mirror = (rect: Rect): Rect => ({ ...rect, y: -rect.y - rect.height });
+
+const mirrored = (points: Point[]): Point[] => points.map((point) => ({ x: point.x, y: -point.y }));
+
+/** A path without a point that repeats the one before it. */
+function withoutRepeats(points: Point[]): Point[] {
+  return points.filter((point, index) => index === 0 || point.x !== points[index - 1]?.x || point.y !== points[index - 1]?.y);
 }
 
 function segmentBox(a: Point, b: Point): Rect {

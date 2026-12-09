@@ -26,6 +26,7 @@ import {
   type Expression,
   type ExtractCallExpression,
   type ExtractExpression,
+  type FireStatement,
   type IfStatement,
   type LanguageVersion,
   type LinkExpression,
@@ -50,6 +51,7 @@ import { describeDuration, isoDuration } from './durations.js';
 import { emptyFacts, factsOfSlot, mergeFacts, type ExpressionFacts } from './expressions.js';
 import {
   beforeClosingEnd,
+  fireNote,
   flowEnds,
   reshapesOnly,
   soleStep,
@@ -58,6 +60,8 @@ import {
   type Diagram,
   type EndStep,
   type FieldSet,
+  type FireArgument,
+  type FireStep,
   type Flow,
   type Origin,
   type FirstEventStep,
@@ -112,8 +116,11 @@ interface Undrawable {
 interface Drawing {
   /** Each function's process id, by `processKey`. */
   processIds: Map<string, string>;
-  /** Functions reached by a call, still to be drawn. */
-  calledQueue: Array<{ file: ProgramIndex; name: string }>;
+  /** Functions reached by a call or a fire, still to be drawn. */
+  calledQueue: Array<{ file: ProgramIndex; name: string; by: 'call' | 'fire' }>;
+  /** The functions some drawn call activity calls, by `processKey`: a
+   *  function that is also fired keeps the start a call gives it. */
+  called: Set<string>;
   /** Each function's body as drawn, by `processKey`, lowered once: a call
    *  asks whether it only reshapes data before its process is drawn, and its
    *  warnings and the calls it queues must not repeat. `lowering` while its
@@ -153,7 +160,7 @@ export interface LowerInput {
 }
 
 export function lowerProgram(input: LowerInput): Diagram {
-  const drawing: Drawing = { processIds: new Map(), calledQueue: [], bodies: new Map(), warnings: [], files: new Map(), input };
+  const drawing: Drawing = { processIds: new Map(), calledQueue: [], called: new Set(), bodies: new Map(), warnings: [], files: new Map(), input };
   const index = indexFile({ program: input.program, source: input.source, analysis: input.analysis }, drawing);
   const processes: ProcessFlow[] = [];
   // By `processKey`: a listen may fire a movement of an imported file.
@@ -175,24 +182,37 @@ export function lowerProgram(input: LowerInput): Diagram {
   }
   for (const { file, fn, starts } of fired.values()) processes.push(lowerFunction(fn, starts, file, file.path ?? input.fileName));
   const drawn = new Set(fired.keys());
+  const reached: Array<{ key: string; process: ProcessFlow }> = [];
   for (let next = drawing.calledQueue.shift(); next !== undefined; next = drawing.calledQueue.shift()) {
     const fn = next.file.functions.get(next.name);
     const key = processKey(next.file.path, next.name);
-    // A function only ever called to reshape data gets no process.
-    if (fn === undefined || drawn.has(key) || onlyReshapes(next)) continue;
+    // A function only ever called to reshape data gets no process; a fire is
+    // an effect, so a function it starts is always drawn.
+    if (fn === undefined || drawn.has(key) || (next.by === 'call' && onlyReshapes(next))) continue;
     drawn.add(key);
-    const start: Start = { kind: 'none', name: 'Called', doc: ['Started by a call from another function.'] };
-    processes.push(lowerFunction(fn, [start], next.file, next.file.path ?? input.fileName));
+    reached.push({ key, process: lowerFunction(fn, [], next.file, next.file.path ?? input.fileName) });
   }
+  // Whether a call also reaches a function is only known once every body is
+  // lowered, so the start is chosen after: a call's wins over a fire's.
+  for (const { key, process } of reached) processes.push({ ...process, starts: [drawing.called.has(key) ? CALLED_START : firedStart(process.name)] });
   // An imported file's other movements are its own program's to draw. A
   // function only called to reshape data was reached, and rightly not drawn.
   for (const name of index.functions.keys()) {
-    if (!drawing.bodies.has(processKey(undefined, name))) index.warnings.push(`function \`${name}\` is neither fired by a listen nor called; not drawn`);
+    if (!drawing.bodies.has(processKey(undefined, name))) index.warnings.push(`function \`${name}\` is never started by a listen, a call or a fire; not drawn`);
   }
   const touched = new Map<string, System>();
   for (const process of processes) systemsTouched(process.flow, process.starts, touched);
   return { processes, systems: systemsOf(input.analysis.systems, touched), warnings: drawing.warnings };
 }
+
+const CALLED_START: Start = { kind: 'none', name: 'Called', doc: ['Started by a call from another function.'] };
+
+function firedStart(name: string): Start {
+  return { kind: 'fired', name: 'Fired', message: fireMessage(name), doc: ['Started by a fire from another run, which does not wait for it.'] };
+}
+
+/** What a fire sends and the fired function's start receives. */
+const fireMessage = (name: string): string => `Fire ${name}`;
 
 /** The root's systems, touched or not, then each system a drawn step of an
  *  imported file touches: one pool each, so a library that writes a system
@@ -391,6 +411,7 @@ function collectSystems(flow: Flow, into: Map<string, System>): void {
         for (const arm of step.arms) for (const touch of arm.wait.touches) touchSystem(touch, into);
         break;
       case 'end':
+      case 'fire':
         break;
       default:
         unreachable(step);
@@ -436,6 +457,8 @@ function lowerStatement(statement: Statement, ctx: Context): Step[] {
       return lowerMatch(statement.match, undefined, ctx);
     case 'call':
       return lowerCall(statement, undefined, statement.span, ctx);
+    case 'fire':
+      return lowerFire(statement, ctx);
     case 'block':
       return lowerBlock(statement.block, undefined, ctx);
     case 'link':
@@ -821,6 +844,102 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
     if (call.expression !== undefined) return lowerExpression(call.expression, binding, span, ctx);
     return [unmapped(`a call of \`${call.callee}\``, span, ctx)];
   }
+  const { slots, argSteps } = argumentsOf(call, span, ctx);
+  const before = [...effectsOf(slots, ctx, {}), ...argSteps];
+  const argNames = factsOfSlots(slots, ctx).names;
+  // A callee that only reshapes data adds nothing a process reader maps: its
+  // result folds into the steps that read it, as an expression's does.
+  const folded = (): Step[] => {
+    fold(binding, ctx, { span, from: [...new Set([...readLabels(before), ...originsOf(argNames, ctx)])] });
+    return before;
+  };
+  const at = origin(ctx.index, span);
+  const uses = usesOf(argNames, ctx);
+  const doc = [at.source, ...whereLines(uses)];
+  const result = binding === undefined ? {} : { result: binding };
+  if (declared !== undefined) {
+    const calls = calling(declared, ctx);
+    if (onlyReshapes(declared)) return folded();
+    ctx.index.drawing.called.add(processKey(declared.file.path, declared.name));
+    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...calls, ...usesMember(uses) }];
+  }
+  if (local !== undefined) {
+    const scope = closureScope(call.callee, local, doc, at, ctx);
+    if (reshapesOnly(scope.flow)) return folded();
+    // A box around one call says nothing the call does not.
+    const sole = soleStep(scope.flow);
+    if (sole?.kind === 'task' && sole.task === 'call') {
+      const step = { ...sole, ...(sole.result === undefined ? result : {}) };
+      return [...before, ...carryingUses([step], uses)];
+    }
+    return [...before, { ...scope, ...usesMember(uses) }];
+  }
+  if (callee?.kind === 'plugin') {
+    return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [], at, ...usesMember(uses) }];
+  }
+  // A function imported from a file the snapshot does not give: its own
+  // diagram draws it.
+  return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...usesMember(uses) }];
+}
+
+/** `fire Name(…)`: a message throw event the firing run carries straight on
+ *  from. The fired function is queued to be drawn as a process of its own,
+ *  as a called one is; one the diagram cannot draw leaves the event alone. */
+function lowerFire(statement: FireStatement, ctx: Context): Step[] {
+  const { call } = statement;
+  // The analysis names the fire by its call's span.
+  const node = ctx.index.analysis.node('fire', call.span);
+  if (node === undefined) return [unmapped(`a fire of \`${call.callee}\`, which the story analysis does not describe`, statement.span, ctx)];
+  const { slots, argSteps } = argumentsOf(call, call.span, ctx);
+  const before = [...effectsOf(slots, ctx, {}), ...argSteps];
+  const target = functionNamed(node.callee, ctx.index);
+  if (target === undefined && !ctx.index.imports.has(node.callee)) {
+    ctx.index.warnings.push(`${lineOf(ctx.index, statement.span)}: fire of \`${node.callee}\`, a function this diagram cannot find; its process is not drawn`);
+  }
+  const fires = target === undefined ? undefined : ctx.index.drawing.processIds.get(processKey(target.file.path, target.name));
+  if (target !== undefined) ctx.index.drawing.calledQueue.push({ ...target, by: 'fire' });
+  const at = origin(ctx.index, statement.span);
+  const uses = usesOf(factsOfSlots(slots, ctx).names, ctx);
+  const args = call.args.map((arg, position): FireArgument => {
+    const parameter = node.argParams?.[position];
+    return { value: argumentText(arg, ctx), ...(parameter === null || parameter === undefined ? {} : { parameter }) };
+  });
+  const step: FireStep = {
+    kind: 'fire',
+    name: `Fire ${node.callee}`,
+    callee: node.callee,
+    ...(fires === undefined ? {} : { fires }),
+    message: fireMessage(target?.name ?? node.callee),
+    arguments: args,
+    doc: [at.source, fireNote(node.callee), ...whereLines(uses)],
+    at,
+    ...usesMember(uses),
+  };
+  return [...before, step];
+}
+
+function argumentText(arg: CallArg, ctx: Context): string {
+  switch (arg.kind) {
+    case 'expr':
+      return oneLine(arg.expr.raw);
+    case 'call':
+      return oneLine(sourceOf(ctx.index, arg.call.span));
+    case 'write':
+      return oneLine(sourceOf(ctx.index, arg.write.span));
+    case 'closure':
+      return oneLine(sourceOf(ctx.index, arg.closure.span));
+    case 'node':
+      return 'a node written in place';
+    case 'type':
+      return 'a type';
+    default:
+      return unreachable(arg);
+  }
+}
+
+/** What a call's arguments hold: the expressions to fold into the steps that
+ *  use them, and the steps drawn for the arguments that are calls or writes. */
+function argumentsOf(call: CallStatement, span: Span, ctx: Context): { slots: ExprSlot[]; argSteps: Step[] } {
   const slots: ExprSlot[] = [];
   const argSteps: Step[] = [];
   for (const arg of call.args) {
@@ -844,40 +963,7 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
         unreachable(arg);
     }
   }
-  const before = [...effectsOf(slots, ctx, {}), ...argSteps];
-  const argNames = factsOfSlots(slots, ctx).names;
-  // A callee that only reshapes data adds nothing a process reader maps: its
-  // result folds into the steps that read it, as an expression's does.
-  const folded = (): Step[] => {
-    fold(binding, ctx, { span, from: [...new Set([...readLabels(before), ...originsOf(argNames, ctx)])] });
-    return before;
-  };
-  const at = origin(ctx.index, span);
-  const uses = usesOf(argNames, ctx);
-  const doc = [at.source, ...whereLines(uses)];
-  const result = binding === undefined ? {} : { result: binding };
-  if (declared !== undefined) {
-    const calls = calling(declared, ctx);
-    if (onlyReshapes(declared)) return folded();
-    return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...calls, ...usesMember(uses) }];
-  }
-  if (local !== undefined) {
-    const scope = closureScope(call.callee, local, doc, at, ctx);
-    if (reshapesOnly(scope.flow)) return folded();
-    // A box around one call says nothing the call does not.
-    const sole = soleStep(scope.flow);
-    if (sole?.kind === 'task' && sole.task === 'call') {
-      const step = { ...sole, ...(sole.result === undefined ? result : {}) };
-      return [...before, ...carryingUses([step], uses)];
-    }
-    return [...before, { ...scope, ...usesMember(uses) }];
-  }
-  if (callee?.kind === 'plugin') {
-    return [...before, { kind: 'task', task: 'service', look: 'plain', name: `Run plugin ${call.callee}`, ...result, doc, touches: [], at, ...usesMember(uses) }];
-  }
-  // A function imported from a file the snapshot does not give: its own
-  // diagram draws it.
-  return [...before, { kind: 'task', task: 'call', look: 'plain', name: call.callee, ...result, doc, touches: [], at, ...usesMember(uses) }];
+  return { slots, argSteps };
 }
 
 /** The function `name` calls from `index`'s file: one declared there, or one
@@ -904,7 +990,7 @@ function onlyReshapes(callee: { file: ProgramIndex; name: string }): boolean {
  *  drawn. Queued before its body is lowered, so processes are drawn in the
  *  order they are first called, ahead of the functions they call in turn. */
 function calling(callee: { file: ProgramIndex; name: string }, ctx: Context): { calls?: string } {
-  ctx.index.drawing.calledQueue.push(callee);
+  ctx.index.drawing.calledQueue.push({ ...callee, by: 'call' });
   const calls = ctx.index.drawing.processIds.get(processKey(callee.file.path, callee.name));
   return calls === undefined ? {} : { calls };
 }
@@ -1172,6 +1258,7 @@ function listsUses(step: Step): boolean {
     case 'wait':
     case 'scope':
     case 'choice':
+    case 'fire':
       return true;
     case 'end':
     case 'all':
@@ -1187,7 +1274,8 @@ function withUses(step: Step, uses: Use[]): Step {
     case 'task':
     case 'wait':
     case 'scope':
-    case 'choice': {
+    case 'choice':
+    case 'fire': {
       const own = step.uses ?? [];
       const added = uses.filter((use) => !own.some((listed) => listed.name === use.name));
       if (added.length === 0) return step;
@@ -1219,6 +1307,7 @@ function standalone(step: Step, suffix: string, binding: string | undefined): St
     case 'choice':
     case 'all':
     case 'firstEvent':
+    case 'fire':
       return undefined;
     default:
       return unreachable(step);
@@ -1426,6 +1515,7 @@ function containsReturn(flow: Flow): boolean {
       case 'wait':
       case 'firstEvent':
       case 'scope':
+      case 'fire':
         return false;
       default:
         return unreachable(step);

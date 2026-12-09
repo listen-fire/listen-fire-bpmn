@@ -3,9 +3,19 @@
 // documentation text. Every value is the program's own text or the analysis's
 // own fact, keyed by the id the element carries in the XML.
 
-import type { FieldMode, FieldSet, Look, Origin, Touch, Use } from './flow.js';
+import type { FieldMode, FieldSet, FireArgument, Look, Origin, Touch, Use } from './flow.js';
 
 export type { FieldMode };
+
+/** What a fire does: it starts a run of its own and its caller carries on. */
+export interface FireFacts {
+  /** The function started. */
+  function: string;
+  /** The arguments as written, each with the parameter it lands in. */
+  arguments: FireArgument[];
+  /** The sentence saying the new run starts and this one does not wait. */
+  note: string;
+}
 
 export interface StepFacts {
   /** The element's id in the XML. */
@@ -29,6 +39,8 @@ export interface StepFacts {
   uses?: Use[];
   /** A decision's conditions, as written. */
   branches?: string[];
+  /** A fire's function and arguments. */
+  fires?: FireFacts;
 }
 
 export interface FactsInput {
@@ -42,6 +54,7 @@ export interface FactsInput {
   extracts?: Array<{ field: string; type?: string }>;
   uses?: Use[];
   branches?: string[];
+  fires?: FireFacts;
 }
 
 export function factsOf(input: FactsInput): StepFacts {
@@ -60,5 +73,6 @@ export function factsOf(input: FactsInput): StepFacts {
     ...(input.extracts === undefined ? {} : { extracts: input.extracts }),
     ...(input.uses === undefined ? {} : { uses: input.uses }),
     ...(input.branches === undefined ? {} : { branches: input.branches }),
+    ...(input.fires === undefined ? {} : { fires: input.fires }),
   };
 }
