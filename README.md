@@ -66,7 +66,8 @@ else report(rendering.diagnostics);
   the program's own), its one system, and a write's field lines (`sets`, with
   each line's mode), an extraction's fields (`extracts`) or a decision's
   conditions (`branches`), or a fire's function and arguments (`fires`, with
-  a sentence saying the new run starts and this one does not wait). A host shows a selected step's fields from it.
+  a sentence saying the new run starts and this one does not wait). A host
+  shows a selected step's fields from it.
   Synthetic elements ("Done", an arm's box) have none.
 - A step's `uses` lists the values it reads whose own statements are not
   drawn, such as a list built by a loop that only reshapes records. Each
@@ -181,10 +182,15 @@ A function reached only by a `fire` starts with a message start event,
 "Fired", which the message flow ends on. One that a listen starts or another
 function calls keeps that start, and the flow ends on its pool's border. A
 function is drawn once however many fires, calls and listens reach it, with
-one message flow per fire. A `fire` counts as work, so a loop or function
-whose only effect is a fire is drawn. A fire of a movement of an imported file
-is drawn as an import is: with its own pool when the snapshot holds the file,
-otherwise as the throw event alone, with a warning.
+one message flow per fire. Flows into the same pool share their last run and
+carry one "starts a run" label between them. A fire of the function it is in
+is the throw event alone, with no message flow, and its documentation says it
+starts another run of the same function. A function only its own fire reaches
+is started by nothing outside it, so it is warned about and not drawn. A `fire`
+counts as work, so a loop or function whose only effect is a fire is drawn. A
+fire of a movement of an imported file is drawn as an import is: with its own
+pool when the snapshot holds the file, otherwise as the throw event alone, with
+a warning.
 
 Anything else is drawn as a task named "Unmapped: <what it is>" and warned
 about; nothing is dropped silently.
