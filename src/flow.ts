@@ -90,7 +90,8 @@ export interface TaskStep {
 }
 
 export type Trigger =
-  | { kind: 'message'; message: string }
+  /** `key` tells apart messages that share a name; it defaults to the name. */
+  | { kind: 'message'; message: string; key?: string }
   | { kind: 'timer'; isoDuration: string }
   | { kind: 'condition'; condition: string };
 
@@ -174,7 +175,10 @@ export interface FireArgument {
 }
 
 /** What a fire's fact sheet and documentation say it does. */
-export const fireNote = (callee: string): string => `Starts a new run of \`${callee}\`; this run carries on without waiting for it.`;
+export const fireNote = (callee: string, options: { ofItself: boolean }): string =>
+  options.ofItself
+    ? `Starts another run of this same function, \`${callee}\`; this run carries on without waiting for it.`
+    : `Starts a new run of \`${callee}\`; this run carries on without waiting for it.`;
 
 /** `fire Name(…)`: a message throw event. The firing run carries straight on;
  *  the function it starts is its own process, joined by a message flow. */
@@ -184,10 +188,15 @@ export interface FireStep {
   /** The function fired, as the program names it. */
   callee: string;
   /** The process the fire starts; absent when that function is not drawn
-   *  (an imported file the snapshot does not give), leaving the event alone. */
+   *  (an imported file the snapshot does not give) or is the function the
+   *  fire is in, leaving the event alone. */
   fires?: string;
   /** The message the throw event and the fired process's start both carry. */
   message: string;
+  /** Keeps the message of a same named function of another file apart. */
+  messageKey: string;
+  /** The sentence the fact sheet and documentation say. */
+  note: string;
   arguments: FireArgument[];
   doc: string[];
   at?: Origin;
@@ -203,7 +212,7 @@ export type Start =
   | { kind: 'none'; name: string; result?: string; doc: string[]; at?: Origin }
   | { kind: 'message'; name: string; result?: string; message: string; touch?: Touch; doc: string[]; at?: Origin }
   /** A function only ever started by a `fire`: nothing waits for its run. */
-  | { kind: 'fired'; name: string; result?: string; message: string; doc: string[]; at?: Origin };
+  | { kind: 'fired'; name: string; result?: string; message: string; messageKey: string; doc: string[]; at?: Origin };
 
 export interface ProcessFlow {
   id: string;

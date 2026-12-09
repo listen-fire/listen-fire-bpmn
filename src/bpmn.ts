@@ -14,7 +14,6 @@
 import { BpmnModdle, type ModdleElement } from 'bpmn-moddle';
 
 import {
-  fireNote,
   flowEnds,
   systemKey,
   unreachable,
@@ -172,6 +171,8 @@ class Writer {
   private readonly firedStarts = new Map<number, ModdleElement>();
   /** Each process's position among the pools, by id. */
   private poolPositions = new Map<string, number>();
+  /** Whether some fire's flow enters the top pool, which then needs room above it. */
+  private flowIntoTopPool = false;
   /** The pool whose blocks are being made: a fire's flow leaves it. */
   private currentPool = 0;
   /** A fact sheet per element drawn from a statement, in the order placed. */
@@ -190,7 +191,8 @@ class Writer {
     });
     const innerWidth = Math.max(400, ...pools.map(({ block }) => block.width));
     const poolWidth = POOL_LABEL + POOL_PAD + innerWidth + POOL_PAD;
-    let y = 0;
+    // A flow into the top pool runs along its top, and its label sits there.
+    let y = this.flowIntoTopPool ? POOL_GAP : 0;
     const poolShapes: Array<{ participant: ModdleElement; rect: Rect }> = [];
     for (const { process, block } of pools) {
       const height = POOL_PAD + block.height + POOL_PAD;
@@ -286,6 +288,8 @@ class Writer {
     const obstacles = [...this.bounds.entries()].map(([element, rect]) => ({ element, rect }));
     const perElement = new Map<ModdleElement, number>();
     const taken: Rect[] = [];
+    // Flows into one pool share their last run, and the label that names it.
+    const labelled = new Set<number>();
     let drawn = 0;
     for (const { element, step, pool } of this.fires) {
       const targetPosition = step.fires === undefined ? undefined : this.poolPositions.get(step.fires);
@@ -296,8 +300,10 @@ class Writer {
       const start = this.firedStarts.get(targetPosition);
       const goal = start === undefined ? undefined : this.bounds.get(start);
       const entry = goal === undefined ? { x: POOL_LABEL + POOL_PAD + EVENT.width / 2, y: target.rect.y } : { x: goal.x + goal.width / 2, y: goal.y };
+      const named = !labelled.has(targetPosition);
+      labelled.add(targetPosition);
       const flow = this.create('bpmn:MessageFlow', 'MessageFlow', {
-        name: FIRE_FLOW_NAME,
+        ...(named ? { name: FIRE_FLOW_NAME } : {}),
         sourceRef: element,
         targetRef: start ?? target.participant,
       });
@@ -320,7 +326,7 @@ class Writer {
         if (next !== undefined) taken.push(segmentBox(point, next));
       }
       const size = externalLabelSize(FIRE_FLOW_NAME);
-      this.edge(flow, withoutRepeats(points), MESSAGE_FLOW_STROKE, this.flowLabelAt(entry.x, target.rect.y, size, taken));
+      this.edge(flow, withoutRepeats(points), MESSAGE_FLOW_STROKE, named ? this.flowLabelAt(entry.x, target.rect.y, size, taken) : undefined);
     }
   }
 
@@ -438,11 +444,11 @@ class Writer {
     return text === '' ? [] : [this.moddle.create('bpmn:Documentation', { text })];
   }
 
-  private message(name: string): ModdleElement {
-    let message = this.messages.get(name);
+  private message(name: string, key: string): ModdleElement {
+    let message = this.messages.get(key);
     if (message === undefined) {
       message = this.create('bpmn:Message', 'Message', { name });
-      this.messages.set(name, message);
+      this.messages.set(key, message);
     }
     return message;
   }
@@ -571,11 +577,12 @@ class Writer {
     const pool = this.currentPool;
     const target = step.fires === undefined ? undefined : this.poolPositions.get(step.fires);
     const below = target !== undefined && target >= pool;
+    if (target === 0 && pool !== 0) this.flowIntoTopPool = true;
     return this.eventBlock(step.name, below, (container, rect, label) => {
       const element = this.node(
         container,
         'bpmn:IntermediateThrowEvent',
-        { name: step.name, documentation: this.documentation(step.doc), eventDefinitions: [this.eventDefinition({ kind: 'message', message: step.message })] },
+        { name: step.name, documentation: this.documentation(step.doc), eventDefinitions: [this.eventDefinition({ kind: 'message', message: step.message, key: step.messageKey })] },
         rect,
         'plain',
         { label },
@@ -585,7 +592,7 @@ class Writer {
         title: step.name,
         at: step.at,
         touches: [],
-        fires: { function: step.callee, arguments: step.arguments, note: fireNote(step.callee) },
+        fires: { function: step.callee, arguments: step.arguments, note: step.note },
         ...(step.uses === undefined ? {} : { uses: step.uses }),
       });
       return element;
@@ -638,7 +645,7 @@ class Writer {
   private eventDefinition(trigger: Trigger): ModdleElement {
     switch (trigger.kind) {
       case 'message':
-        return this.create('bpmn:MessageEventDefinition', 'MessageEventDefinition', { messageRef: this.message(trigger.message) });
+        return this.create('bpmn:MessageEventDefinition', 'MessageEventDefinition', { messageRef: this.message(trigger.message, trigger.key ?? trigger.message) });
       case 'timer':
         return this.create('bpmn:TimerEventDefinition', 'TimerEventDefinition', {
           timeDuration: this.moddle.create('bpmn:FormalExpression', { body: trigger.isoDuration }),
@@ -894,8 +901,9 @@ class Writer {
               }),
             ];
           case 'message':
-          case 'fired':
             return [this.eventDefinition({ kind: 'message', message: start.message })];
+          case 'fired':
+            return [this.eventDefinition({ kind: 'message', message: start.message, key: start.messageKey })];
           case 'none':
             return [];
           default:

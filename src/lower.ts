@@ -141,6 +141,8 @@ interface Context {
   /** What `return` draws here: an end event, or a terminate end event in a
    *  race arm (the first arm to finish ends the race). */
   returns: 'none' | 'terminate';
+  /** The function being lowered, by `processKey`. */
+  within: string;
 }
 
 const COLLECTION_OPS = new Set(['map', 'filter', 'reduce', 'groupby', 'keyby', 'sort']);
@@ -194,7 +196,7 @@ export function lowerProgram(input: LowerInput): Diagram {
   }
   // Whether a call also reaches a function is only known once every body is
   // lowered, so the start is chosen after: a call's wins over a fire's.
-  for (const { key, process } of reached) processes.push({ ...process, starts: [drawing.called.has(key) ? CALLED_START : firedStart(process.name)] });
+  for (const { key, process } of reached) processes.push({ ...process, starts: [drawing.called.has(key) ? CALLED_START : firedStart(process)] });
   // An imported file's other movements are its own program's to draw. A
   // function only called to reshape data was reached, and rightly not drawn.
   for (const name of index.functions.keys()) {
@@ -207,12 +209,15 @@ export function lowerProgram(input: LowerInput): Diagram {
 
 const CALLED_START: Start = { kind: 'none', name: 'Called', doc: ['Started by a call from another function.'] };
 
-function firedStart(name: string): Start {
-  return { kind: 'fired', name: 'Fired', message: fireMessage(name), doc: ['Started by a fire from another run, which does not wait for it.'] };
+function firedStart(process: ProcessFlow): Start {
+  return { kind: 'fired', name: 'Fired', message: fireMessage(process.name), messageKey: fireMessageKey(process.id), doc: ['Started by a fire from another run, which does not wait for it.'] };
 }
 
 /** What a fire sends and the fired function's start receives. */
 const fireMessage = (name: string): string => `Fire ${name}`;
+
+/** Keyed by the fired process, so a same named function of another file has its own message. */
+const fireMessageKey = (processId: string): string => `fire:${processId}`;
 
 /** The root's systems, touched or not, then each system a drawn step of an
  *  imported file touches: one pool each, so a library that writes a system
@@ -374,7 +379,7 @@ function bodyOf(callee: { file: ProgramIndex; fn: MovementDeclaration }): Flow |
   const known = file.drawing.bodies.get(key);
   if (known !== undefined) return known;
   file.drawing.bodies.set(key, 'lowering');
-  const flow = lowerBody(fn.body, { index: file, scope: new Map(file.fileScope), returns: 'none' });
+  const flow = lowerBody(fn.body, { index: file, scope: new Map(file.fileScope), returns: 'none', within: key });
   file.drawing.bodies.set(key, flow);
   return flow;
 }
@@ -884,34 +889,40 @@ function lowerCall(call: CallStatement, binding: string | undefined, span: Span,
 
 /** `fire Name(…)`: a message throw event the firing run carries straight on
  *  from. The fired function is queued to be drawn as a process of its own,
- *  as a called one is; one the diagram cannot draw leaves the event alone. */
+ *  as a called one is; one the diagram cannot draw leaves the event alone, and
+ *  so does a fire of the function it is in (a pool cannot send to itself). */
 function lowerFire(statement: FireStatement, ctx: Context): Step[] {
   const { call } = statement;
-  // The analysis names the fire by its call's span.
-  const node = ctx.index.analysis.node('fire', call.span);
-  if (node === undefined) return [unmapped(`a fire of \`${call.callee}\`, which the story analysis does not describe`, statement.span, ctx)];
   const { slots, argSteps } = argumentsOf(call, call.span, ctx);
   const before = [...effectsOf(slots, ctx, {}), ...argSteps];
-  const target = functionNamed(node.callee, ctx.index);
+  // The program text names the function even where the analysis has no node.
+  const target = functionNamed(call.callee, ctx.index);
+  const ofItself = target !== undefined && processKey(target.file.path, target.name) === ctx.within;
+  if (target !== undefined && !ofItself) ctx.index.drawing.calledQueue.push({ ...target, by: 'fire' });
+  // The analysis names the fire by its call's span.
+  const node = ctx.index.analysis.node('fire', call.span);
+  if (node === undefined) return [...before, unmapped(`a fire of \`${call.callee}\`, which the story analysis does not describe`, statement.span, ctx)];
   if (target === undefined && !ctx.index.imports.has(node.callee)) {
     ctx.index.warnings.push(`${lineOf(ctx.index, statement.span)}: fire of \`${node.callee}\`, a function this diagram cannot find; its process is not drawn`);
   }
-  const fires = target === undefined ? undefined : ctx.index.drawing.processIds.get(processKey(target.file.path, target.name));
-  if (target !== undefined) ctx.index.drawing.calledQueue.push({ ...target, by: 'fire' });
+  const fires = target === undefined || ofItself ? undefined : ctx.index.drawing.processIds.get(processKey(target.file.path, target.name));
   const at = origin(ctx.index, statement.span);
   const uses = usesOf(factsOfSlots(slots, ctx).names, ctx);
   const args = call.args.map((arg, position): FireArgument => {
     const parameter = node.argParams?.[position];
     return { value: argumentText(arg, ctx), ...(parameter === null || parameter === undefined ? {} : { parameter }) };
   });
+  const note = fireNote(node.callee, { ofItself });
   const step: FireStep = {
     kind: 'fire',
     name: `Fire ${node.callee}`,
     callee: node.callee,
     ...(fires === undefined ? {} : { fires }),
     message: fireMessage(target?.name ?? node.callee),
+    messageKey: fires === undefined ? fireMessage(node.callee) : fireMessageKey(fires),
+    note,
     arguments: args,
-    doc: [at.source, fireNote(node.callee), ...whereLines(uses)],
+    doc: [at.source, note, ...whereLines(uses)],
     at,
     ...usesMember(uses),
   };
