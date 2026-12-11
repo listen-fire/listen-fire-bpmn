@@ -865,3 +865,34 @@ listen to manual-[:Invocations]-> fire Go
     expect(names(reading, 'bpmn:SubProcess')).toEqual(['post']);
   });
 });
+
+// ai(…) is gone in 0.17; its replacement reads an extraction through `?.` and
+// gives it a fallback with `??`, so the extraction is not a statement of its own.
+describe('an extraction written inside an expression', () => {
+  const program = `crm = connect \`@lf/attio\` using acme_main
+
+node Headline: "a headline" {
+  text: <text> "the headline"
+}
+
+function Go(run: <manual-[:Invocations]->>) {
+  co = only(crm-[c:Companies WHERE c.Name == run.Text]->)
+  if (co == null) { fail("no company") }
+  title = extractOne([co.Name], Headline)?.text ?? "n/a"
+  write co-[:Notes]-> { Title: extractOne([co.Name], Headline)?.text ?? title, Content: "x" }
+}
+
+listen to manual-[:Invocations]-> fire Go
+`;
+
+  it('is drawn as an AI step before the step that uses it, once for each place it is written', async () => {
+    const { reading, steps } = await renderImporting(program, undefined);
+    expect(names(reading, 'bpmn:ServiceTask')).toEqual([
+      'Read Attio Companies\n→ co',
+      'Extract Headline (AI)\n→ title',
+      'Extract Headline (AI)',
+      'Write Attio Notes',
+    ]);
+    expect(steps.filter((step) => step.title.startsWith('Extract Headline'))).toHaveLength(2);
+  });
+});
