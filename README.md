@@ -12,7 +12,7 @@ that Camunda, Pega and Appian use, and that auditors read.
 - It is a one-way picture for people. It does not run in a BPMN engine, and
   it cannot be turned back into a program.
 
-This release line, 0.16, reads programs pinned to listen-fire 0.16.
+This release line, 0.17, reads programs pinned to listen-fire 0.17.
 
 ## Use
 
@@ -87,8 +87,8 @@ A host that `require`s (CommonJS, or a jest run) gets the same entry from
 ```sh
 npm install && npm run build
 listen-fire catalog --json > catalog.json        # in the program's project folder
-node dist/cli.js program.mvt --catalog catalog.json --pin 0.16.1 > program.bpmn
-node dist/cli.js program.mvt --catalog catalog.json --pin 0.16.1 --vocabulary words.json -o program.bpmn
+node dist/cli.js program.mvt --catalog catalog.json --pin 0.17.0 > program.bpmn
+node dist/cli.js program.mvt --catalog catalog.json --pin 0.17.0 --vocabulary words.json -o program.bpmn
 ```
 
 - `--catalog` is required: without the catalog there is no check, so

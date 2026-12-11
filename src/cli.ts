@@ -29,7 +29,7 @@ const NO_CATALOG = [
 
 const NO_PIN = [
   'listen-fire-bpmn reads a program by the language version it is pinned to, and draws nothing on a guess.',
-  'Pass the pin: in a project folder it is `engine:` in lf.yaml (--pin 0.16.1).',
+  'Pass the pin: in a project folder it is `engine:` in lf.yaml (--pin 0.17.0).',
 ].join('\n');
 
 async function main(): Promise<number> {

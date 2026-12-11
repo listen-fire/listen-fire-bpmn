@@ -21,7 +21,7 @@ import { lowerProgram } from './lower.js';
 import { FIRST_PARTY_VOCABULARY, type Vocabulary } from './vocabulary.js';
 
 /** This renderer's release. Its line reads the programs of one listen-fire
- *  compatibility key: this one reads 0.16. */
+ *  compatibility key: this one reads 0.17. */
 export const RENDERER_VERSION = '0.16.4';
 
 export type Rendering =

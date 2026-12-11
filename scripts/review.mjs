@@ -14,7 +14,7 @@ import { FIRST_PARTY_VOCABULARY, renderProgram, vocabularyFromManifests } from '
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = join(root, 'test', 'fixtures');
 const out = join(root, 'review');
-const PIN = '0.16.1';
+const PIN = '0.17.0';
 const CATALOG = { payment_failed: 'project' };
 const ORIGIN = 'http://review.invalid';
 // Two marks, as a module manifest declares them, so the review shows icons on
