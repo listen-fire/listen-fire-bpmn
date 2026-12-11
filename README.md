@@ -16,7 +16,7 @@ This release line, 0.17, reads programs pinned to listen-fire 0.17.
 
 ## Use
 
-Node 22.23.4 or later 22.x.
+Node 24.20 or later 24.x.
 
 ### From code
 
