@@ -35,7 +35,7 @@ Each run's return is collected into lines.</bpmn:documentation>
         <bpmn:outgoing>Flow_1</bpmn:outgoing>
       </bpmn:startEvent>
       <bpmn:serviceTask id="ServiceTask_1" name="Read GitHub Pull Request and Issue&#10;→ url" lf:kind="read">
-        <bpmn:documentation>url = coalesce(n-[:`Pull Request`]->.`HTML URL`, n-[:Issue]->.`HTML URL`, "")</bpmn:documentation>
+        <bpmn:documentation>url = coalesce(n-[:`Pull Request`]->?.`HTML URL`, n-[:Issue]->?.`HTML URL`, "")</bpmn:documentation>
         <bpmn:incoming>Flow_1</bpmn:incoming>
         <bpmn:outgoing>Flow_2</bpmn:outgoing>
       </bpmn:serviceTask>

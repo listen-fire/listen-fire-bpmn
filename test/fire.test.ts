@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { renderProgram, type RenderInput } from '../src/render.js';
 import { readBack, type Reading } from './check.js';
 
-const PIN = '0.16.1';
+const PIN = '0.17.0';
 const fixtures = join(import.meta.dirname, 'fixtures');
 
 async function handbook(): Promise<CatalogSnapshot> {

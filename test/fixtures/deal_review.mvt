@@ -5,6 +5,10 @@ node Risk: "the risks the company's description names" {
   summary: <text> "one sentence naming the biggest risk"
 }
 
+node Headline: "a five word headline for a company" {
+  text: <text> "the headline"
+}
+
 function `Notify owners`(name: <text>) {
   owners = only(chat-[ch:Channels WHERE ch.Name == "portfolio"]->)
   if (owners == null) { fail("no #portfolio channel") }
@@ -16,7 +20,7 @@ function `Review deals`(run: <manual-[:Invocations]->>) {
 
   map(companies, (c) => {
     risk = extractOne([c.Description], Risk, { tier: "quick" })
-    headline = ai("a five word headline for ${c.Name}")
+    headline = extractOne([c.Name], Headline)?.text ?? c.Name
     write c-[:Notes]-> { Title: headline, Content: coalesce(risk?.summary, "") }
   }, { concurrency: 4, onError: "warn" })
 

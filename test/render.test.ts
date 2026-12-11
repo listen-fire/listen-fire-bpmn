@@ -8,7 +8,7 @@ import { RENDERER_VERSION, renderProgram, type RenderInput } from '../src/render
 import { vocabularyFromManifests } from '../src/vocabulary.js';
 import { readBack, type Reading } from './check.js';
 
-const PIN = '0.16.1';
+const PIN = '0.17.0';
 const fixtures = join(import.meta.dirname, 'fixtures');
 
 /** The catalog each fixture checks against: the handbook's captured catalog,
@@ -117,11 +117,11 @@ describe('the mapping', () => {
     expect(reading.participants).toEqual(['triage', 'Email', 'Slack', 'Gmail']);
   });
 
-  it('deal review: map, all, a call, an ai(…) prompt and an until', async () => {
+  it('deal review: map, all, a call, two extractions and an until', async () => {
     const { reading } = await render('deal_review');
     expect(names(reading, 'bpmn:SubProcess')).toEqual(['For each Attio Companies (up to 4 at once, failures skipped)']);
     expect(names(reading, 'bpmn:ServiceTask')).toEqual(
-      expect.arrayContaining(['Extract Risk (AI)\n→ risk', 'AI: a five word headline for ‹c.Name›\n→ headline', 'Write Attio Notes']),
+      expect.arrayContaining(['Extract Risk (AI)\n→ risk', 'Extract Headline (AI)\n→ headline', 'Write Attio Notes']),
     );
     expect(names(reading, 'bpmn:CallActivity')).toEqual(['Notify owners']);
     expect(reading.participants).toContain('Notify owners');
@@ -357,12 +357,12 @@ describe('data shaping', () => {
     expect(loops).not.toContain('collected into lines');
   });
 
-  // Morning Recap's own line: `high_lines = map(coalesce(hs-[h:Signals …]->, []), (h) => { return "…" }, { concurrency: 8 })`.
+  // Morning Recap's own line: `high_lines = map(hs-[h:Signals …]->, (h) => { return "…" }, { concurrency: 8 })`.
   const recapping = (walk: string, body: string) => `gh = connect \`@lf/github\` using my_github
 chat = connect \`@lf/slack\` using team_workspace
 
 function Go(run: <manual-[:Invocations]->>) {
-  ${walk.startsWith('hs') ? 'hs = only(chat-[c:Channels WHERE c.Name == "dealflow"]->)\n  if (hs == null) { fail("no #dealflow channel") }\n  ' : ''}high_lines = map(coalesce(${walk}, []), (h) => {
+  ${walk.startsWith('hs') ? 'hs = only(chat-[c:Channels WHERE c.Name == "dealflow"]->)\n  if (hs == null) { fail("no #dealflow channel") }\n  ' : ''}high_lines = map(${walk}, (h) => {
     ${body}
   }, { concurrency: 8 })
   ch = only(chat-[c:Channels WHERE c.Name == "general"]->)
@@ -376,7 +376,7 @@ listen to manual-[:Invocations]-> fire Go
   it.each([
     ['a connection', 'gh-[h:Notifications WHERE h.Reason == "mention" ORDER BY h.`Updated At` DESC]->', 'h.Title', 'GitHub', 'Read GitHub Notifications'],
     ['a record bound by only(…)', 'hs-[h:Messages ORDER BY h.Timestamp ASC]->', 'h.Message', 'Slack', 'Read Slack Messages'],
-  ])('draws the read of a coalesce(…) source rooted at %s, with the result, when the loop only reshapes', async (_, walk, field, system, read) => {
+  ])('draws the read of a walk source rooted at %s, with the result, when the loop only reshapes', async (_, walk, field, system, read) => {
     const { reading, steps } = await renderImporting(recapping(walk, `return "[High] \${${field}}"`), undefined);
     expect(steps.find((step) => step.title === read)).toMatchObject({ kind: 'read', result: 'high_lines' });
     expect(names(reading, 'bpmn:SubProcess')).toEqual([]);
@@ -384,7 +384,7 @@ listen to manual-[:Invocations]-> fire Go
     expect(reading.participants).not.toContain(`${system} (connected, unused)`);
   });
 
-  it('keeps a coalesce(…) source and its settings when the loop is kept', async () => {
+  it('keeps a walk source and its settings when the loop is kept', async () => {
     const { reading, steps } = await renderImporting(
       recapping('gh-[h:Notifications WHERE h.Reason == "mention" ORDER BY h.`Updated At` DESC]->', 'if (h.Title == "") { fail("untitled") }\n    return "[High] ${h.Title}"'),
       undefined,
@@ -402,10 +402,10 @@ chat = connect \`@lf/slack\` using team_workspace
 function Go(run: <manual-[:Invocations]->>) {
   hs = only(chat-[c:Channels WHERE c.Name == "dealflow"]->)
   if (hs == null) { fail("no #dealflow channel") }
-  high_lines = map(coalesce(hs-[h:Messages ORDER BY h.Timestamp ASC]->, []), (h) => {
+  high_lines = map(hs-[h:Messages ORDER BY h.Timestamp ASC]->, (h) => {
     return "[High] \${h.Message}"
   }, { concurrency: 8 })
-  general_lines = map(coalesce(gh-[g:Notifications ORDER BY g.\`Updated At\` DESC]->, []), (g) => {
+  general_lines = map(gh-[g:Notifications ORDER BY g.\`Updated At\` DESC]->, (g) => {
     return "[General] \${g.Title}"
   }, { concurrency: 8 })
   ev_lines = [...high_lines, ...general_lines]
@@ -706,11 +706,11 @@ function \`Upsert Deal\`(run: <manual-[:Invocations]->>) {
     map([why], (w: <text>) => {
       o = org_log()
       lines = List.compact(o.lines, o.kept)
-      body = count(lines) == 0 ? "" : "\\n\${Text.join(lines, "\\n")}"
+      body = count(lines) == 0 ? "" : "\\n\${Text.join(map(lines, (x) => "\${x}"), "\\n")}"
       \`Post Change Log\`("\${o.tag}*Upsert Deal* · \${w} · \${body}")
     }, { onError: 'warn' })
   }
-  if (List.sum(by_name) > 0) {
+  if (Number.sum(by_name) > 0) {
     skip_log("in Master Deals List within 240d (by name)")
     return skip
   }

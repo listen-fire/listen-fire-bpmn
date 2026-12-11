@@ -78,6 +78,16 @@ export class AnalysisIndex {
       });
   }
 
+  /** The extractions written inside the expression slots in `spans` (an
+   *  `extractOne(…)` read through `?.` or given a fallback with `??` is no
+   *  statement of its own), in source order. */
+  extractsWithin(spans: Span[]): NodeOf<'extract'>[] {
+    return [...this.nodes.values()]
+      .flat()
+      .filter((node): node is NodeOf<'extract'> => node.kind === 'extract' && spans.some((span) => contains(span, node.span)))
+      .sort((a, b) => compareLoc(a.span.start, b.span.start));
+  }
+
   /** What a walk reads: the system its hops land in, else the one its root
    *  is a record of. A walk of the run host's own units reads no system. */
   readOf(walk: WalkNode): Read | undefined {

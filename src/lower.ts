@@ -585,7 +585,7 @@ interface EffectOptions {
 }
 
 /** The steps evaluating `slots` draws: one read of the connected systems
- *  their walks reach, a model call per `ai(…)`, and an unmapped marker per
+ *  their walks reach, a model call per `ai(…)` and per extraction written inside them, and an unmapped marker per
  *  function body written inside them. */
 function effectsOf(slots: ExprSlot[], ctx: Context, options: EffectOptions): TaskStep[] {
   const facts = factsOfSlots(slots, ctx);
@@ -597,6 +597,18 @@ function effectsOf(slots: ExprSlot[], ctx: Context, options: EffectOptions): Tas
     const doc = statement !== undefined ? [statement] : slots.map((slot) => oneLine(slot.raw));
     const uses = usesOf(facts.names, ctx);
     steps.push({ ...readTask(reads, [...doc, ...whereLines(uses)], at), ...usesMember(uses) });
+  }
+  for (const extract of ctx.index.analysis.extractsWithin(slots.map((slot) => slot.span))) {
+    steps.push({
+      kind: 'task',
+      task: 'service',
+      look: 'ai',
+      name: `Extract ${extract.node === undefined ? 'fields' : extract.node.name} (AI)`,
+      doc: ['AI step.', sourceOf(ctx.index, extract.span)],
+      touches: [],
+      at: origin(ctx.index, extract.span),
+      ...extractsOf(extract.node),
+    });
   }
   for (const prompt of facts.aiPrompts) {
     steps.push({
